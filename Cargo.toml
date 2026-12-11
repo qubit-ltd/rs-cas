@@ -1,6 +1,6 @@
 [package]
 name = "qubit-cas"
-version = "0.12.8"
+version = "0.12.9"
 edition = "2024"
 # Keep public contracts in one harness to share fixtures and inline coverage maps.
 autotests = false
@@ -54,8 +54,9 @@ qubit-function = "^0.18"
 qubit-retry = "^0.26"
 
 [dev-dependencies]
-qubit-clock = { version = "^0.13", features = ["test-util"] }
 tokio = { version = "^1.54", features = ["full", "test-util"] }
+
+qubit-clock = { version = "^0.13", features = ["test-util"] }
 
 [package.metadata.docs.rs]
 all-features = true
