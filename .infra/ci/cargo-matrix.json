@@ -12,12 +12,6 @@
       "commands": ["check", "test", "doc"],
       "defaultFeatures": false,
       "features": []
-    },
-    {
-      "name": "tokio",
-      "commands": ["check", "test", "doc"],
-      "defaultFeatures": false,
-      "features": ["tokio"]
     }
   ]
 }
