@@ -36,6 +36,31 @@
 //! assert_eq!(*state.load(), 2);
 //! ```
 //!
+//! Expected business rejections remain distinct from execution diagnostics:
+//!
+//! ```
+//! use qubit_atomic::AtomicRef;
+//! use qubit_cas::{CasDecision, CasExecutor};
+//!
+//! let stock = AtomicRef::from_value(1usize);
+//! let cas = CasExecutor::<usize, &'static str>::latency_first();
+//! let purchase = cas.execute_result(&stock, |current: &usize| {
+//!     if *current == 0 {
+//!         CasDecision::abort("out of stock")
+//!     } else {
+//!         CasDecision::update(*current - 1, *current - 1)
+//!     }
+//! }).expect("stock available");
+//! assert_eq!(*purchase.output(), 0);
+//!
+//! let rejection = cas.execute_result(&stock, |_: &usize| {
+//!     CasDecision::<usize, (), &'static str>::abort("out of stock")
+//! }).expect_err("stock exhausted");
+//! assert_eq!(rejection.error(), Some(&"out of stock"));
+//! assert!(rejection.diagnostic().is_none());
+//! assert!(rejection.completion_diagnostics().is_empty());
+//! ```
+//!
 //! # Choosing an execution API
 //!
 //! | Need | Synchronous | Asynchronous (requires the `tokio` feature) |

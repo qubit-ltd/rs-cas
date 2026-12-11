@@ -24,5 +24,4 @@ mod cas_decision_tests;
 mod cas_outcome_tests;
 mod cas_success_tests;
 mod constants_tests;
-mod documented_usage_tests;
 mod execution_contract_tests;
