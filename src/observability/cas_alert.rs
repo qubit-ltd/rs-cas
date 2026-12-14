@@ -16,9 +16,7 @@ use crate::report::CasExecutionReport;
 ///
 /// ```
 /// use std::sync::Arc;
-/// use std::sync::atomic::AtomicUsize;
-/// use std::sync::atomic::Ordering;
-///
+/// use qubit_atomic::atomic::primitive::AtomicUsize;
 /// use qubit_atomic::AtomicRef;
 /// use qubit_cas::CasAlert;
 /// use qubit_cas::CasDecision;
@@ -33,7 +31,7 @@ use crate::report::CasExecutionReport;
 /// let hooks = CasHooks::new().on_contention_alert(thresholds, move |alert: &CasAlert| {
 ///     assert_eq!(alert.thresholds(), thresholds);
 ///     assert_eq!(alert.report().conflicts(), 1);
-///     observed.fetch_add(1, Ordering::SeqCst);
+///     observed.seq_cst().fetch_add(1);
 /// });
 /// let outcome = CasExecutor::<usize, ()>::builder().max_attempts(1).build().unwrap()
 ///     .execute_with_hooks(&state, |current: &usize| {
@@ -42,7 +40,7 @@ use crate::report::CasExecutionReport;
 ///         CasDecision::update(*current + 2, ())
 ///     }, hooks);
 /// assert!(outcome.is_err());
-/// assert_eq!(count.load(Ordering::SeqCst), 1);
+/// assert_eq!(count.load_seq_cst(), 1);
 /// ```
 #[derive(Debug, Clone)]
 pub struct CasAlert {

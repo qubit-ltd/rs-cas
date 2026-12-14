@@ -11,10 +11,13 @@ OutOfStock。只有成功提交的 output 交给调用者。发送通知或扣�
 
 ```toml
 [dependencies]
-qubit-cas = { version = "0.12", features = ["tokio"] }
-qubit-atomic = "0.17"
+qubit-cas = { path = "../rs-cas", features = ["tokio"] }
+qubit-atomic = { version = "0.19", path = "../rs-atomic" }
 tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "time"] }
 ```
+
+调用方应与本 crate 使用相同 Cargo 包实例的 `qubit-cas` 和 `qubit-atomic`。传给
+`qubit-cas` 的每个 `AtomicRef` 必须来自构建 `qubit-cas` 时使用的同一 `qubit-atomic` 包实例。
 
 ## 1. CAS 模型、快照与线性化
 
@@ -169,9 +172,7 @@ async fn main() {
 ```rust
 use std::cell::Cell;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_atomic::AtomicRef;
 use qubit_cas::CasAlert;
 use qubit_cas::CasDecision;
@@ -188,7 +189,7 @@ fn main() {
         ContentionThresholds::new(2, 1, 0.5),
         move |alert: &CasAlert| {
             assert_eq!(alert.report().conflicts(), 1);
-            observed.fetch_add(1, Ordering::SeqCst);
+            observed.seq_cst().fetch_add(1);
         },
     );
     let executor = CasExecutor::<usize, ()>::builder().max_attempts(2).build().unwrap();
@@ -201,7 +202,7 @@ fn main() {
     assert!(outcome.is_ok());
     assert_eq!(outcome.report().attempts_total(), 2);
     assert_eq!(*state.load(), 6);
-    assert_eq!(alerts.load(Ordering::SeqCst), 1);
+    assert_eq!(alerts.load_seq_cst(), 1);
 }
 ```
 

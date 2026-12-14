@@ -20,9 +20,7 @@ use crate::report::CasExecutionReport;
 ///
 /// ```
 /// use std::sync::Arc;
-/// use std::sync::atomic::AtomicUsize;
-/// use std::sync::atomic::Ordering;
-///
+/// use qubit_atomic::atomic::primitive::AtomicUsize;
 /// use qubit_atomic::AtomicRef;
 /// use qubit_cas::CasDecision;
 /// use qubit_cas::CasEvent;
@@ -33,14 +31,14 @@ use crate::report::CasExecutionReport;
 /// let observed = Arc::clone(&finished);
 /// let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
 ///     if let CasEvent::ExecutionFinished { report } = event {
-///         observed.store(report.attempts_total() as usize, Ordering::SeqCst);
+///         observed.store_seq_cst(report.attempts_total() as usize);
 ///     }
 /// });
 /// let state = AtomicRef::from_value(3usize);
 /// let outcome = CasExecutor::<usize, ()>::builder().build().unwrap()
 ///     .execute_with_hooks(&state, |_: &usize| CasDecision::finish(()), hooks);
 /// assert!(outcome.is_ok());
-/// assert_eq!(finished.load(Ordering::SeqCst), 1);
+/// assert_eq!(finished.load_seq_cst(), 1);
 /// ```
 #[derive(Debug, Clone)]
 pub enum CasEvent {
