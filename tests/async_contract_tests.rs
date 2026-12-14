@@ -247,27 +247,53 @@ async fn test_retried_timeout_snapshot_tracks_last_attempt_and_report() {
             }
         });
         tokio::pin!(execution);
-        while calls.load_seq_cst() < 1 {
+        for _ in 0..32 {
+            if calls.load_seq_cst() >= 1 {
+                break;
+            }
             tokio::select! {
                 biased;
                 result = &mut execution => panic!("attempt should remain pending, got {result:?}"),
                 _ = tokio::task::yield_now() => {}
             }
         }
+        assert!(
+            calls.load_seq_cst() >= 1,
+            "first attempt did not start after 32 polls"
+        );
         assert!(Arc::ptr_eq(&snapshots.lock().expect("snapshot log")[0], &a));
         assert!(Arc::ptr_eq(&state.load(), &b));
         advance(Duration::from_millis(10)).await;
-        while calls.load_seq_cst() < 2 {
+        for _ in 0..32 {
+            if calls.load_seq_cst() >= 2 {
+                break;
+            }
             tokio::select! {
                 biased;
                 result = &mut execution => panic!("retry should remain pending, got {result:?}"),
                 _ = tokio::task::yield_now() => {}
             }
         }
+        assert!(
+            calls.load_seq_cst() >= 2,
+            "second attempt did not start after 32 polls"
+        );
         assert!(Arc::ptr_eq(&snapshots.lock().expect("snapshot log")[1], &b));
         assert!(Arc::ptr_eq(&state.load(), &c));
         advance(Duration::from_millis(10)).await;
-        let (result, report) = execution.await;
+        let mut completed = None;
+        for _ in 0..32 {
+            tokio::select! {
+                biased;
+                result = &mut execution => {
+                    completed = Some(result);
+                    break;
+                }
+                _ = tokio::task::yield_now() => {}
+            }
+        }
+        let (result, report) = completed
+            .expect("execution did not finish after the second deadline within 32 polls");
         let error = result.expect_err("both attempts time out");
         assert_eq!(error.kind(), CasErrorKind::AttemptTimeout);
         assert_eq!(error.attempts(), 2);
