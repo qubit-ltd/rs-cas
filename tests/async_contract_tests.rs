@@ -271,10 +271,7 @@ async fn test_retried_timeout_snapshot_tracks_last_attempt_and_report() {
         let error = result.expect_err("both attempts time out");
         assert_eq!(error.kind(), CasErrorKind::AttemptTimeout);
         assert_eq!(error.attempts(), 2);
-        assert!(Arc::ptr_eq(
-            error.current().expect("last timeout snapshot"),
-            &b
-        ));
+        assert!(Arc::ptr_eq(error.current().expect("last timeout snapshot"), &b));
         assert!(Arc::ptr_eq(&state.load(), &c));
         assert_eq!(calls.load_seq_cst(), 2);
         if let Some(report) = report {
@@ -317,10 +314,7 @@ fn test_timer_failure_public_entries_preserve_phase_context() {
         if let Some(report) = report {
             assert_eq!(report.attempts_total(), 0);
             assert_eq!(report.timeouts(), 0);
-            assert_eq!(
-                report.outcome(),
-                CasExecutionOutcome::ErrorRetryInfrastructure
-            );
+            assert_eq!(report.outcome(), CasExecutionOutcome::ErrorRetryInfrastructure);
         }
 
         let state = AtomicRef::from_value(11usize);
@@ -341,10 +335,7 @@ fn test_timer_failure_public_entries_preserve_phase_context() {
         assert_eq!(error.termination(), CasTermination::RetryInfrastructure);
         assert_eq!(error.attempts(), 1);
         assert_eq!(error.error().copied(), Some("original failure"));
-        assert!(Arc::ptr_eq(
-            error.current().expect("original snapshot"),
-            &original
-        ));
+        assert!(Arc::ptr_eq(error.current().expect("original snapshot"), &original));
         assert_eq!(calls.load_seq_cst(), 1);
         assert!(Arc::ptr_eq(&state.load(), &original));
         let diagnostic = error.diagnostic().expect("timer diagnostic");
@@ -353,10 +344,7 @@ fn test_timer_failure_public_entries_preserve_phase_context() {
             assert_eq!(report.attempts_total(), 1);
             assert_eq!(report.retry_errors(), 1);
             assert_eq!(report.timeouts(), 0);
-            assert_eq!(
-                report.outcome(),
-                CasExecutionOutcome::ErrorRetryInfrastructure
-            );
+            assert_eq!(report.outcome(), CasExecutionOutcome::ErrorRetryInfrastructure);
         }
     }
 }

@@ -207,16 +207,10 @@ fn test_owned_hook_capture_drop_panic_propagates_after_sync_commit() {
             invoked_by_hook.store(1);
         }
     });
-    let executor = CasExecutor::<usize, ()>::builder()
-        .build()
-        .expect("executor");
+    let executor = CasExecutor::<usize, ()>::builder().build().expect("executor");
 
     let panic = catch_unwind(AssertUnwindSafe(|| {
-        executor.execute_with_hooks(
-            &state,
-            |current: &usize| CasDecision::update(*current + 1, ()),
-            hooks,
-        )
+        executor.execute_with_hooks(&state, |current: &usize| CasDecision::update(*current + 1, ()), hooks)
     }))
     .expect_err("owned callback capture destructor panic must propagate");
 
@@ -241,9 +235,7 @@ async fn test_owned_hook_capture_drop_panic_propagates_after_async_commit() {
             invoked_by_hook.store(1);
         }
     });
-    let executor = CasExecutor::<usize, ()>::builder()
-        .build()
-        .expect("executor");
+    let executor = CasExecutor::<usize, ()>::builder().build().expect("executor");
     let task_state = Arc::clone(&state);
 
     let task = tokio::spawn(async move {

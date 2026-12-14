@@ -9,7 +9,6 @@ authors = ["Haixing Hu <starfish.hu@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/qubit-ltd/rs-cas"
 description = "Typed compare-and-swap executor with retry-aware conflict handling"
-homepage = "https://github.com/qubit-ltd/rs-cas"
 documentation = "https://docs.rs/qubit-cas"
 readme = "README.md"
 keywords = ["cas", "compare-and-swap", "retry", "atomic", "qubit"]

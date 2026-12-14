@@ -328,16 +328,15 @@ impl<T, E> CasBuilder<T, E> {
     /// - `attempt_timeout`: `Some` enables a cooperative async deadline; `None`
     ///   disables it. Timer registration precedes attempt admission, so a zero
     ///   timeout can stop execution before work starts. With
-    ///   `retry_on_timeout()`, this produces `AttemptTimeout` with zero attempts,
-    ///   no snapshot, and no `AttemptFailed` or `RetryScheduled` event. Only a
-    ///   timeout of a started attempt enters the retry decision. Synchronous
-    ///   calls ignore it; blocking operation code cannot be preempted, and
-    ///   cancellation does not undo side effects.
-    ///   Within an admitted attempt, a ready operation wins when both it and
-    ///   the timeout timer are ready in the same poll, even if it yielded
-    ///   earlier; the deadline is not a strict publication cutoff. See the
-    ///   async execution contract documented on
-    ///   `CasExecutor::execute_async_result`.
+    ///   `retry_on_timeout()`, this produces `AttemptTimeout` with zero
+    ///   attempts, no snapshot, and no `AttemptFailed` or `RetryScheduled`
+    ///   event. Only a timeout of a started attempt enters the retry decision.
+    ///   Synchronous calls ignore it; blocking operation code cannot be
+    ///   preempted, and cancellation does not undo side effects. Within an
+    ///   admitted attempt, a ready operation wins when both it and the timeout
+    ///   timer are ready in the same poll, even if it yielded earlier; the
+    ///   deadline is not a strict publication cutoff. See the async execution
+    ///   contract documented on `CasExecutor::execute_async_result`.
     ///
     /// # Returns
     /// The updated builder.
