@@ -55,6 +55,15 @@ impl Drop for SecondPanicOnDropPayload {
     }
 }
 
+/// A hook capture whose destructor marks the public-call boundary with a panic.
+struct PanicOnDropCapture;
+
+impl Drop for PanicOnDropCapture {
+    fn drop(&mut self) {
+        panic!("owned hook capture destructor failed");
+    }
+}
+
 #[test]
 fn test_each_listener_panic_is_retained_without_changing_success() {
     for kind in [
@@ -165,20 +174,99 @@ fn test_operation_panic_propagates_and_listener_can_reenter() {
     assert_eq!(*state.load(), 0);
     let nested_executor = executor.clone();
     let nested_state = Arc::clone(&state);
+    let started_count = Arc::new(AtomicUsize::new(0));
+    let nested_succeeded = Arc::new(AtomicUsize::new(0));
+    let started_observed = Arc::clone(&started_count);
+    let nested_observed = Arc::clone(&nested_succeeded);
     let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
         if matches!(event, CasEvent::ExecutionStarted { .. }) {
-            let _ = nested_executor
+            started_observed.fetch_add(1);
+            let _nested_success = nested_executor
                 .execute(&nested_state, |_: &usize| CasDecision::finish(()))
                 .expect("nested execution");
+            nested_observed.store(1);
         }
     });
-    assert!(
-        executor
-            .execute_with_hooks(&state, |_: &usize| CasDecision::finish(()), hooks)
-            .result()
-            .is_ok(),
-        "listener reentry must preserve successful outer execution"
+    let outcome = executor.execute_with_hooks(&state, |_: &usize| CasDecision::finish(()), hooks);
+    assert_eq!(started_count.load_seq_cst(), 1);
+    assert_eq!(nested_succeeded.load_seq_cst(), 1);
+    assert!(outcome.result().is_ok(), "outer execution must succeed");
+    assert!(outcome.report().listener_failures().is_empty());
+}
+
+#[cfg(panic = "unwind")]
+#[test]
+fn test_owned_hook_capture_drop_panic_propagates_after_sync_commit() {
+    let state = AtomicRef::from_value(3usize);
+    let invoked = Arc::new(AtomicUsize::new(0));
+    let invoked_by_hook = Arc::clone(&invoked);
+    let capture = PanicOnDropCapture;
+    let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
+        let _capture = &capture;
+        if matches!(event, CasEvent::ExecutionFinished { .. }) {
+            invoked_by_hook.store(1);
+        }
+    });
+    let executor = CasExecutor::<usize, ()>::builder()
+        .build()
+        .expect("executor");
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        executor.execute_with_hooks(
+            &state,
+            |current: &usize| CasDecision::update(*current + 1, ()),
+            hooks,
+        )
+    }))
+    .expect_err("owned callback capture destructor panic must propagate");
+
+    assert_eq!(
+        panic.downcast_ref::<&str>(),
+        Some(&"owned hook capture destructor failed")
     );
+    assert_eq!(*state.load(), 4);
+    assert_eq!(invoked.load_seq_cst(), 1);
+}
+
+#[cfg(all(panic = "unwind", feature = "tokio"))]
+#[tokio::test]
+async fn test_owned_hook_capture_drop_panic_propagates_after_async_commit() {
+    let state = Arc::new(AtomicRef::from_value(3usize));
+    let invoked = Arc::new(AtomicUsize::new(0));
+    let invoked_by_hook = Arc::clone(&invoked);
+    let capture = PanicOnDropCapture;
+    let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
+        let _capture = &capture;
+        if matches!(event, CasEvent::ExecutionFinished { .. }) {
+            invoked_by_hook.store(1);
+        }
+    });
+    let executor = CasExecutor::<usize, ()>::builder()
+        .build()
+        .expect("executor");
+    let task_state = Arc::clone(&state);
+
+    let task = tokio::spawn(async move {
+        executor
+            .execute_async_with_hooks(
+                &task_state,
+                |current: Arc<usize>| async move { CasDecision::update(*current + 1, ()) },
+                hooks,
+            )
+            .await
+    });
+    let panic = task
+        .await
+        .expect_err("owned callback capture destructor panic must propagate");
+    assert!(panic.is_panic());
+    let panic = panic.into_panic();
+
+    assert_eq!(
+        panic.downcast_ref::<&str>(),
+        Some(&"owned hook capture destructor failed")
+    );
+    assert_eq!(*state.load(), 4);
+    assert_eq!(invoked.load_seq_cst(), 1);
 }
 
 #[test]
