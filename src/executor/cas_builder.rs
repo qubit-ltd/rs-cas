@@ -225,7 +225,9 @@ impl<T, E> CasBuilder<T, E> {
     /// This cooperative timeout drops an admitted future when it yields
     /// control. It cannot preempt blocking work or roll back external side
     /// effects. The retry policy `max_total_elapsed` setting remains a soft
-    /// continuation budget that only controls admission of later attempts.
+    /// continuation budget that checks admission for the first and later
+    /// attempts. It never revokes an admitted attempt, so a successful result
+    /// remains committed after the budget expires.
     /// Synchronous execution ignores it. Within an admitted attempt, a ready
     /// operation wins when both it and its timeout timer are ready in the same
     /// poll, even if the operation yielded earlier; this is not a strict

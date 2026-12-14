@@ -141,6 +141,15 @@ the retry decision. Synchronous entry points ignore both hard timeouts. Deadline
 are cooperative: blocking calls or futures that never yield cannot be preempted
 reliably.
 
+Listener invocation and cleanup of a listener panic payload are isolated and
+recorded in the report. The callback registration has a separate lifetime:
+when normal completion or cancellation drops its last reference, destructors
+for captured values run outside that isolation. A panic from such a destructor
+can therefore propagate even when no listener call panicked. On normal
+completion, any committed state remains visible; cancellation likewise does not
+roll back state already committed. Dropping an unpolled future can release the
+last capture reference before the operation factory or listeners run.
+
 Within an admitted attempt, a ready operation wins when both the operation and
 its timeout timer are ready in the same poll, even if the operation previously
 yielded. A deadline is therefore not a strict cutoff for state publication. If

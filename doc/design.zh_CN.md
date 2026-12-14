@@ -111,8 +111,11 @@ p50/p95/p99 延迟。它固定运行五轮：每轮从独立 state 开始，并�
 
 参阅[用户指南](user_guide.zh_CN.md)。
 
-当前配置通过四个 CAS getter 读取：max_attempts、max_retries、max_operation_elapsed、
-max_total_elapsed；读取不分配、不初始化 OnceLock。公开签名不暴露 RetryPolicy。
+当前配置通过六个 CAS getter 读取：`max_attempts()` 和 `max_retries()` 返回尝试次数；
+`max_operation_elapsed()` 和 `max_total_elapsed()` 返回软准入预算；`attempt_timeout()` 和
+`flow_timeout()` 返回异步执行的硬合作式期限。软预算在首次和每次后续尝试前参与准入；
+已准入的尝试即使在预算耗尽后成功，结果仍会保留。读取不分配、不初始化 OnceLock。
+公开签名不暴露 RetryPolicy。
 AtomicRef、Function/Consumer 和默认 CasBoxError 继续保留为公共协作边界。
 
 CI 由 `.github/workflows/ci.yml` 配置，在推送到 `main`、pull request 和手动触发时运行，

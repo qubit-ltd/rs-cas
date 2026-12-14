@@ -169,7 +169,10 @@ impl<T, E> CasExecutor<T, E> {
     ///
     /// # Cancellation
     /// Dropping the future drops the in-flight operation without rolling back
-    /// committed state or external effects. Timeouts require yielding futures.
+    /// committed state or external effects. Cancellation also releases its
+    /// hook registrations; a captured value's destructor panic propagates if
+    /// that drops its last owner. This also applies before the first poll.
+    /// Timeouts require yielding futures.
     /// Within an admitted attempt, a ready operation wins when both it and its
     /// timeout timer are ready in the same poll, even if the operation yielded
     /// earlier. A deadline is therefore not a strict cutoff for state
@@ -182,15 +185,18 @@ impl<T, E> CasExecutor<T, E> {
     /// # Panics
     /// An operation panic propagates to the caller.
     /// Polling this future without an entered Tokio runtime also panics before
-    /// the operation starts. A panic from dropping a callback-owned value also
-    /// propagates after execution completes.
+    /// the operation starts. A panic from dropping the last callback-owned
+    /// capture reference propagates when execution completes or the future is
+    /// cancelled, including before its first poll. Any state already committed
+    /// remains visible.
     ///
     /// Listener invocation panics are isolated and recorded in the execution
-    /// report; they do not alter the CAS terminal result. Panic-payload cleanup
-    /// is also isolated. Destructors for values owned by a callback run when
-    /// its hook registration is dropped outside that isolation boundary, so a
-    /// panic from such a destructor propagates after execution has completed
-    /// and any state update has been committed.
+    /// report; they do not alter the CAS terminal result. Cleanup of the
+    /// listener's panic payload is also isolated. The callback registration
+    /// and its captures have a separate lifetime: when its last reference is
+    /// dropped during normal completion or cancellation, a captured value's
+    /// destructor panic propagates outside both isolation boundaries. A
+    /// committed state update remains visible.
     #[cfg(feature = "tokio")]
     pub async fn execute_async_with_hooks<R, O, Fut>(
         &self,

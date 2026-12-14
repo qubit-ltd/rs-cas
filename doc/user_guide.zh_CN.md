@@ -114,6 +114,12 @@ fn main() {
 `AttemptFailed` 或 `RetryScheduled`。只有已开始尝试的超时才进入重试决策。同步入口忽略这两种硬 timeout。
 它们依赖 future 让出执行权，不能抢占阻塞调用或持续占用 CPU 的代码。
 
+listener 调用及其 panic payload 清理会被隔离并记录到报告。回调注册有独立的所有权生命周期：
+正常完成或取消时释放最后一个引用，捕获值的析构会在该隔离边界之外运行。因此，即使 listener
+调用本身没有 panic，捕获值析构 panic 仍可能传播。正常完成时已经提交的状态仍可见；取消也不会
+回滚已提交状态。丢弃尚未 poll 的 future 也可能释放最后一个捕获值引用，此时 operation factory
+和 listener 都尚未运行。
+
 在已准入的 attempt 中，如果 operation 和超时计时器在同次 poll 中都已就绪，operation 结果优先；
 即使 operation 此前已让出执行权也如此。因此，硬超时不保证截止时刻之后绝不提交状态。若超时
 先被选中，进行中的 operation future 会被丢弃，尚未提交的决策不会发布；已提交状态和外部副作用
