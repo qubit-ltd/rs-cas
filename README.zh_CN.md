@@ -3,7 +3,7 @@
 [![Rust CI](https://github.com/qubit-ltd/rs-cas/actions/workflows/ci.yml/badge.svg)](https://github.com/qubit-ltd/rs-cas/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https://qubit-ltd.github.io/rs-cas/coverage-badge.json)](https://qubit-ltd.github.io/rs-cas/coverage/)
 [![Crates.io](https://img.shields.io/crates/v/qubit-cas.svg?color=blue)](https://crates.io/crates/qubit-cas)
-[![Rust](https://img.shields.io/badge/rust-1.94+-blue.svg?logo=rust)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.100.1+-blue.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![English Document](https://img.shields.io/badge/Document-English-blue.svg)](README.md)
 
@@ -21,9 +21,12 @@
 
 ```toml
 [dependencies]
-qubit-cas = "0.12"
-qubit-atomic = "0.17"
+qubit-cas = { path = "../rs-cas" }
+qubit-atomic = { version = "0.19", path = "../rs-atomic" }
 ```
+
+应用应与本 crate 使用相同 Cargo 包实例的 `qubit-cas` 和 `qubit-atomic`。
+`AtomicRef` 必须来自同一 `qubit-atomic` 包实例。
 
 使用 `features = ["tokio"]` 启用异步执行；async future 必须在已进入的 Tokio runtime 中
 poll。可用 `#[tokio::main]`，手动构建 runtime 时若使用非零退避或硬超时，则通过

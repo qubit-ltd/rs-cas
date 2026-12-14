@@ -19,12 +19,13 @@ There is no separate immediate loop and no duplicate backoff-dispatch flag.
 
 ## Publication invariants
 
-Update linearizes at successful compare_set. Returned previous/current snapshots
+Update linearizes at successful compare_exchange. On success it returns the old
+snapshot; on failure it returns the observed snapshot. Returned previous/current snapshots
 and output belong to that successful attempt. Conflicting attempts discard their
 output and reload state before recomputing. A same-value replacement remains an
 Update. Finish linearizes at its snapshot read and does not revalidate it.
 
-The comparison is identity-based: `AtomicRef::compare_set` uses `Arc::ptr_eq`,
+The comparison is identity-based: `AtomicRef::compare_exchange` uses `Arc::ptr_eq`,
 not equality of `T`. Equal values in distinct allocations are distinct snapshots
 and conflict. An `update_arc` caller must derive its replacement from the current
 observation. A historical `Arc` is not an A-B-A detector, because a prior

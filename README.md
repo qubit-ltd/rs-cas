@@ -3,7 +3,7 @@
 [![Rust CI](https://github.com/qubit-ltd/rs-cas/actions/workflows/ci.yml/badge.svg)](https://github.com/qubit-ltd/rs-cas/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https://qubit-ltd.github.io/rs-cas/coverage-badge.json)](https://qubit-ltd.github.io/rs-cas/coverage/)
 [![Crates.io](https://img.shields.io/crates/v/qubit-cas.svg?color=blue)](https://crates.io/crates/qubit-cas)
-[![Rust](https://img.shields.io/badge/rust-1.94+-blue.svg?logo=rust)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.100.1+-blue.svg?logo=rust)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![中文文档](https://img.shields.io/badge/文档-中文版-blue.svg)](README.zh_CN.md)
 
@@ -22,9 +22,13 @@ side effects idempotent; CAS may invoke it more than once.
 
 ```toml
 [dependencies]
-qubit-cas = "0.12"
-qubit-atomic = "0.17"
+qubit-cas = { path = "../rs-cas" }
+qubit-atomic = { version = "0.19", path = "../rs-atomic" }
 ```
+
+Use `qubit-cas` and `qubit-atomic` from the same Cargo package instances as
+your application. `AtomicRef` values passed to this crate must come from that
+same `qubit-atomic` package instance.
 
 Enable asynchronous execution with `features = ["tokio"]`; async futures must be
 polled inside an entered Tokio runtime. Use `#[tokio::main]`, or enable the time

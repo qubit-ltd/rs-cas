@@ -25,9 +25,7 @@ use super::CasEvent;
 ///
 /// ```
 /// use std::sync::Arc;
-/// use std::sync::atomic::AtomicUsize;
-/// use std::sync::atomic::Ordering;
-///
+/// use qubit_atomic::atomic::primitive::AtomicUsize;
 /// use qubit_atomic::AtomicRef;
 /// use qubit_cas::CasDecision;
 /// use qubit_cas::CasEvent;
@@ -40,7 +38,7 @@ use super::CasEvent;
 /// let observed = Arc::clone(&finished);
 /// let callback: CasEventHook = ArcConsumer::new(move |event: &CasEvent| {
 ///     if let CasEvent::ExecutionFinished { report } = event {
-///         observed.store(report.attempts_total() as usize, Ordering::SeqCst);
+///         observed.store_seq_cst(report.attempts_total() as usize);
 ///     }
 /// });
 /// let hooks = CasHooks::new().on_event(callback);
@@ -48,6 +46,6 @@ use super::CasEvent;
 /// let outcome = CasExecutor::<usize, ()>::builder().build().unwrap()
 ///     .execute_with_hooks(&state, |_: &usize| CasDecision::finish(()), hooks);
 /// assert!(outcome.is_ok());
-/// assert_eq!(finished.load(Ordering::SeqCst), 1);
+/// assert_eq!(finished.load_seq_cst(), 1);
 /// ```
 pub type CasEventHook = ArcConsumer<CasEvent>;
