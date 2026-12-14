@@ -12,10 +12,9 @@ use std::array;
 use std::cell::Cell;
 use std::hint::black_box;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_atomic::AtomicRef;
 use qubit_cas::CasAlert;
 use qubit_cas::CasDecision;
@@ -156,7 +155,9 @@ fn light_alert_hooks() -> CasHooks {
     let alerts = Arc::new(AtomicUsize::new(0));
     let alert_count = Arc::clone(&alerts);
     light_event_hook().on_contention_alert(ContentionThresholds::new(2, 1, 0.5), move |alert: &CasAlert| {
-        alert_count.fetch_add(alert.report().conflicts() as usize, Ordering::Relaxed);
+        alert_count
+            .relaxed()
+            .fetch_add(alert.report().conflicts() as usize);
     })
 }
 
@@ -166,7 +167,7 @@ fn light_event_hook() -> CasHooks {
     let event_count = Arc::clone(&events);
     CasHooks::new().on_event(move |event: &CasEvent| {
         if matches!(event, CasEvent::AttemptFailed { .. }) {
-            event_count.fetch_add(1, Ordering::Relaxed);
+            event_count.relaxed().fetch_add(1);
         }
     })
 }
@@ -249,8 +250,8 @@ fn run_raw_sample(force_conflict: bool) -> BenchResult {
                 state.store(Arc::new(*current + 1));
             }
             let next = Arc::new(*current + 1);
-            match state.compare_set(&current, Arc::clone(&next)) {
-                Ok(()) => {
+            match state.compare_exchange(&current, Arc::clone(&next)) {
+                Ok(_) => {
                     black_box(next);
                     break;
                 }
