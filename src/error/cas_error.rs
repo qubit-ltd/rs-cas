@@ -155,12 +155,15 @@ impl<T, E> CasError<T, E> {
         self.details.diagnostic.as_ref()
     }
 
-    /// Returns callback failures recorded after the terminal result was frozen.
-    /// An empty slice means no completion callback failed.
+    /// Returns retry completion callback failures recorded after the terminal
+    /// result was frozen. CAS completion events and warning hook failures are
+    /// recorded in the final report's `listener_failures()` instead. Current
+    /// CAS public entry points do not register the retry completion callback,
+    /// so this slice is empty for errors returned by those entry points.
     ///
     /// # Returns
-    /// Ordered post-terminal callback diagnostics; an empty slice means none
-    /// failed.
+    /// Ordered retry completion callback diagnostics; an empty slice means no
+    /// such callback failed.
     #[must_use]
     #[inline]
     pub fn completion_diagnostics(&self) -> &[CasDiagnostic] {

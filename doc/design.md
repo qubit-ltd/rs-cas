@@ -56,9 +56,10 @@ propagate, and `panic = "abort"` builds cannot isolate any panic.
 
 Finished-event and alert reports are snapshots taken before their callbacks.
 The final returned report additionally includes failures from those callbacks.
-No global event order is imposed across executions. Internal observers do not
-register completion callbacks; successful retry completion diagnostics must
-remain empty, checked by a debug assertion at the projection boundary.
+No global event order is imposed across executions. CAS completion event and
+warning hook failures are included in the final report's `listener_failures()`.
+Retry completion callback failures are exposed by `CasError::completion_diagnostics()`;
+current CAS public entry points do not register that retry callback.
 
 Alerts are registered only by `on_contention_alert`, which replaces thresholds
 and callback together. `RetryScheduled` follows accepted scheduling and selected
@@ -71,9 +72,11 @@ without widening executor helper visibility.
 
 ## Budget and cancellation boundaries
 
-Operation and total elapsed budgets prevent later attempts; they never revoke
-an admitted success. Attempt time includes CAS adapter work. Flow timeout is an
-independent cooperative async deadline spanning attempts and backoff, excluding
+Operation and total elapsed budgets participate in admission before the first
+and every later attempt. Either `Some(Duration::ZERO)` may stop execution before
+work starts, while a success from an already admitted operation is retained.
+Attempt time includes CAS adapter work. Flow timeout is an independent
+cooperative async deadline spanning attempts and backoff, excluding
 the complete cost of start/finish hooks. Synchronous execution ignores hard
 attempt and flow timeouts. Blocking operation code cannot be forcibly interrupted.
 
@@ -91,19 +94,26 @@ its uncommitted decision is not published. This precedence applies to the
 operation result selected for an admitted attempt; it does not change retry
 controller precedence after a failed attempt.
 
-Attempt timeouts retain the attempt's original snapshot. Backoff timeouts retain
-the last failure. A flow stopped before its first attempt may have no snapshot.
-Finalization never loads a new value to attach to an older failure.
+Attempt timer registration precedes admission. A zero attempt timeout can stop
+the flow before work starts, producing `AttemptTimeout`, zero attempts, no
+snapshot, and no `AttemptFailed` or `RetryScheduled`, even when
+`retry_on_timeout()` is configured. Only a timeout of a started attempt enters
+the retry decision. Started attempt timeouts retain that attempt's original
+snapshot; backoff timeouts retain the last failure. Finalization never loads a
+new value to attach to an older failure.
 
 ## Error boundary
 
 CasErrorKind is a compact classification, CasTermination states why execution
 ended, and last_failure retains the last business/CAS attempt. These are
 independent: a budget or flow timeout takes precedence over the last business
-error. CasDiagnostic retains a CAS-owned category and full infrastructure text;
-completion_diagnostics retains post-terminal callback failures in order.
-Message text is not a stable parsing protocol. Public APIs do not require retry
-implementation types and provide no From<RetryError> compatibility bridge.
+error. CasDiagnostic retains a CAS-owned category and full infrastructure text.
+CAS completion event and warning hook failures are read from the final report's
+`listener_failures()`; retry completion callback failures are read from
+`CasError::completion_diagnostics()`. Current CAS public entry points do not
+register that retry callback. Message text is not a stable parsing protocol.
+Public APIs do not require retry types and provide no From<RetryError>
+compatibility bridge.
 
 The default business error for `CasExecutor<T>` and `CasBuilder<T>` is
 `CasBoxError`, a newtype around `BoxError` that implements `Error` and returns
@@ -147,12 +157,9 @@ max_retries, max_operation_elapsed, and max_total_elapsed. Reads allocate nothin
 and do not initialize OnceLock. Public signatures do not expose RetryPolicy.
 AtomicRef, Function/Consumer, and default CasBoxError remain intentional public boundaries.
 
-The project hook at `.infra/project-ci-check.local.sh` is invoked by the existing
-`.infra/bin/project-ci-check.sh` extension point. It checks the Python 3.11+
-prerequisite, runs the script unit tests and test-manifest check, builds and runs
-the Rust examples from both README files and both guides, and checks private
-Rustdoc. Each example consumer takes its dependency versions and features from
-that document's `[dependencies]` TOML fence; only `qubit-cas` is redirected to
-the current checkout. CAS package verification is distinct from downstream
-path/patch validation: publish CAS first, then validate downstream against the
-registry without local patches.
+CI is configured by `.github/workflows/ci.yml`, which runs on pushes to `main`,
+pull requests, and manual dispatch, and delegates to the reusable
+`qubit-ltd/rs-infra-ci` workflow. The repository task list in `.infra/ci/ci.toml`
+includes `style`, `clippy`, `coverage-cfg-clippy`, `verify`, `strict-doc`,
+`readme`, `release-build`, `feature-matrix`, `package`, `coverage`, and `audit`.
+These files document the configured CI entry point and task names.

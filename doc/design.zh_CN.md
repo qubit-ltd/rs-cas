@@ -41,8 +41,9 @@ Result-only 路径不构造报告、不发送 hook 事件。完整路径创建�
 operation 的 panic 继续向外传播，`panic = "abort"` 构建无法隔离任何 panic。
 
 完成事件和告警收到的是调用自身回调之前的报告快照；调用者收到的最终报告还包括这些回调的失败。
-不同执行之间不保证全局事件顺序。内部 observer 不注册 completion callbacks，
-成功路径的 retry completion diagnostics 应为空，投影边界通过 debug_assert 检查这个不变量。
+不同执行之间不保证全局事件顺序。CAS 完成事件和告警 hook 的故障记录在最终报告的
+`listener_failures()` 中。retry 完成回调故障通过 `CasError::completion_diagnostics()`
+读取；当前 CAS 公共入口没有注册该 retry 回调。
 
 告警只通过 `on_contention_alert` 同时注册阈值与回调，重复注册整体替换。
 `RetryScheduled` 在调度检查通过并选定延迟后发送，不保证后续尝试一定开始；
@@ -53,8 +54,10 @@ operation 的 panic 继续向外传播，`panic = "abort"` 构建无法隔离任
 
 ## 预算与取消边界
 
-操作与总耗时软预算只阻止后续尝试，不撤销已准入的成功结果。操作耗时包含 CAS 适配工作。
-Flow timeout 是独立的合作式异步 deadline，覆盖尝试及退避，但不覆盖开始/结束 hooks 的全部成本。
+操作与总耗时软预算在首次尝试及每次后续尝试前都参与准入。任一项为
+`Some(Duration::ZERO)` 都可能在工作开始前停止执行；已经准入操作的成功结果仍会保留。
+操作耗时包含 CAS 适配工作。Flow timeout 是独立的合作式异步 deadline，覆盖尝试及退避，
+但不覆盖开始/结束 hooks 的全部成本。
 同步入口忽略两种硬 timeout，阻塞的 operation 也不能被强制中断。
 
 异步入口只有配置 timeout 时才借用栈内 Mutex 快照槽，不持锁跨 await。
@@ -66,14 +69,17 @@ Option<Arc<T>>，不再接收槽本身。丢弃 future 会丢弃进行中的 ope
 进行中的 operation future 会被丢弃，尚未提交的决策不会发布。该优先级适用于已准入 attempt 选出的
 operation 结果，不改变 attempt 失败后 retry controller 的优先级。
 
-尝试超时保留该次开始时的快照；退避超时保留已有失败；第一次尝试前停止可以没有快照。
+尝试计时器在准入前注册。零单次期限可在工作开始前停止，产生 `AttemptTimeout`、零次尝试、
+无快照，也不会产生 `AttemptFailed` 或 `RetryScheduled`，即使配置了 `retry_on_timeout()` 也是如此。
+只有已开始尝试的超时才进入重试决策。已开始尝试的超时保留该次开始时的快照；退避超时保留已有失败。
 终止时不会重新读取状态，避免把新快照和旧错误拼在一起。
 
 ## 错误边界
 
 CasErrorKind 提供简洁分类，CasTermination 描述停止原因，last_failure 保留最后一次业务/CAS 失败。
 三者相互独立：预算超限或流程超时优先于最后一次业务错误。CasDiagnostic 保留 CAS 自有类别和
-完整基础设施文本；completion_diagnostics 按顺序保留终态冻结后的回调失败。
+完整基础设施文本。CAS 完成事件和告警 hook 的故障从最终报告的 `listener_failures()` 读取；
+retry 完成回调故障从 `CasError::completion_diagnostics()` 读取。当前 CAS 公共入口没有注册该回调。
 诊断文本不作为稳定的解析协议。公共 API 不要求 retry 类型，也没有 From<RetryError> 兼容桥梁。
 
 `CasExecutor<T>` 与 `CasBuilder<T>` 的默认业务错误是 `CasBoxError`。它是 `BoxError` 的
@@ -109,9 +115,7 @@ p50/p95/p99 延迟。它固定运行五轮：每轮从独立 state 开始，并�
 max_total_elapsed；读取不分配、不初始化 OnceLock。公开签名不暴露 RetryPolicy。
 AtomicRef、Function/Consumer 和默认 CasBoxError 继续保留为公共协作边界。
 
-项目 hook 位于 `.infra/project-ci-check.local.sh`，由现有
-`.infra/bin/project-ci-check.sh` 扩展点调用。它检查 Python 3.11+ 前置条件，运行脚本单元测试和
-测试清单检查，构建并运行两份 README 与两份用户手册中的 Rust 示例，同时检查私有 Rustdoc。
-每份示例 consumer 都从对应文档的 `[dependencies]` TOML 块读取依赖版本与 features；仅将
-`qubit-cas` 指向当前 checkout。CAS 发布包验证与下游含 path/patch 的本地验证分开记录；
-正式发布先上传 CAS，随后才能进行下游无 patch 的 registry 验证。
+CI 由 `.github/workflows/ci.yml` 配置，在推送到 `main`、pull request 和手动触发时运行，
+并委托给可复用的 `qubit-ltd/rs-infra-ci` workflow。`.infra/ci/ci.toml` 中的任务列表包括
+`style`、`clippy`、`coverage-cfg-clippy`、`verify`、`strict-doc`、`readme`、`release-build`、
+`feature-matrix`、`package`、`coverage` 和 `audit`。这两个文件是仓库中 CI 入口及任务名称的配置依据。
