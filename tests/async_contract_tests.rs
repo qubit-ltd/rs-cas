@@ -216,6 +216,152 @@ async fn test_attempt_timeout_action_and_retained_snapshot() {
 }
 
 #[async_test(start_paused = true)]
+async fn test_retried_timeout_snapshot_tracks_last_attempt_and_report() {
+    for path in 0..2 {
+        let state = AtomicRef::from_value(1usize);
+        let a = state.load();
+        let b = Arc::new(2usize);
+        let c = Arc::new(3usize);
+        let state_ref = &state;
+        let b_for_operation = Arc::clone(&b);
+        let c_for_operation = Arc::clone(&c);
+        let calls = AtomicUsize::new(0);
+        let calls_ref = &calls;
+        let snapshots = std::sync::Mutex::new(Vec::new());
+        let snapshots_ref = &snapshots;
+        let executor = CasExecutor::builder()
+            .max_attempts(2)
+            .attempt_timeout(Some(Duration::from_millis(10)))
+            .retry_on_timeout()
+            .build()
+            .expect("valid retrying timeout policy");
+        let execution = run_path(path, &executor, &state, move |current| {
+            let attempt = calls_ref.seq_cst().fetch_add(1);
+            let state = state_ref;
+            let b = Arc::clone(&b_for_operation);
+            let c = Arc::clone(&c_for_operation);
+            snapshots_ref.lock().expect("snapshot log").push(current);
+            async move {
+                state.store(if attempt == 0 { b } else { c });
+                pending::<CasDecision<usize, usize, &'static str>>().await
+            }
+        });
+        tokio::pin!(execution);
+        while calls.load_seq_cst() < 1 {
+            tokio::select! {
+                biased;
+                result = &mut execution => panic!("attempt should remain pending, got {result:?}"),
+                _ = tokio::task::yield_now() => {}
+            }
+        }
+        assert!(Arc::ptr_eq(&snapshots.lock().expect("snapshot log")[0], &a));
+        assert!(Arc::ptr_eq(&state.load(), &b));
+        advance(Duration::from_millis(10)).await;
+        while calls.load_seq_cst() < 2 {
+            tokio::select! {
+                biased;
+                result = &mut execution => panic!("retry should remain pending, got {result:?}"),
+                _ = tokio::task::yield_now() => {}
+            }
+        }
+        assert!(Arc::ptr_eq(&snapshots.lock().expect("snapshot log")[1], &b));
+        assert!(Arc::ptr_eq(&state.load(), &c));
+        advance(Duration::from_millis(10)).await;
+        let (result, report) = execution.await;
+        let error = result.expect_err("both attempts time out");
+        assert_eq!(error.kind(), CasErrorKind::AttemptTimeout);
+        assert_eq!(error.attempts(), 2);
+        assert!(Arc::ptr_eq(
+            error.current().expect("last timeout snapshot"),
+            &b
+        ));
+        assert!(Arc::ptr_eq(&state.load(), &c));
+        assert_eq!(calls.load_seq_cst(), 2);
+        if let Some(report) = report {
+            assert_eq!(report.attempts_total(), 2);
+            assert_eq!(report.timeouts(), 2);
+        }
+        assert_eq!(*a, 1);
+    }
+}
+
+#[test]
+fn test_timer_failure_public_entries_preserve_phase_context() {
+    for path in 0..2 {
+        let runtime = RuntimeBuilder::new_current_thread()
+            .build()
+            .expect("runtime without time driver");
+
+        let state = AtomicRef::from_value(7usize);
+        let calls = AtomicUsize::new(0);
+        let calls_ref = &calls;
+        let executor = CasExecutor::builder()
+            .max_attempts(2)
+            .attempt_timeout(Some(Duration::from_secs(3600)))
+            .fixed_delay(Duration::from_millis(10))
+            .build()
+            .expect("valid timeout and backoff");
+        let (result, report) = runtime.block_on(run_path(path, &executor, &state, |_| {
+            calls_ref.seq_cst().fetch_add(1);
+            async { CasDecision::finish(17) }
+        }));
+        let error = result.expect_err("attempt timer registration fails");
+        assert_eq!(error.kind(), CasErrorKind::RetryInfrastructure);
+        assert_eq!(error.termination(), CasTermination::RetryInfrastructure);
+        assert_eq!(error.attempts(), 0);
+        assert!(error.current().is_none());
+        assert_eq!(calls.load_seq_cst(), 0);
+        assert_eq!(*state.load(), 7);
+        let diagnostic = error.diagnostic().expect("timer diagnostic");
+        assert_eq!(diagnostic.kind(), qubit_cas::CasDiagnosticKind::Timer);
+        if let Some(report) = report {
+            assert_eq!(report.attempts_total(), 0);
+            assert_eq!(report.timeouts(), 0);
+            assert_eq!(
+                report.outcome(),
+                CasExecutionOutcome::ErrorRetryInfrastructure
+            );
+        }
+
+        let state = AtomicRef::from_value(11usize);
+        let original = state.load();
+        let calls = AtomicUsize::new(0);
+        let calls_ref = &calls;
+        let executor = CasExecutor::builder()
+            .max_attempts(2)
+            .fixed_delay(Duration::from_millis(10))
+            .build()
+            .expect("valid nonzero backoff");
+        let (result, report) = runtime.block_on(run_path(path, &executor, &state, |_| {
+            calls_ref.seq_cst().fetch_add(1);
+            async { CasDecision::retry("original failure") }
+        }));
+        let error = result.expect_err("backoff timer registration fails");
+        assert_eq!(error.kind(), CasErrorKind::RetryInfrastructure);
+        assert_eq!(error.termination(), CasTermination::RetryInfrastructure);
+        assert_eq!(error.attempts(), 1);
+        assert_eq!(error.error().copied(), Some("original failure"));
+        assert!(Arc::ptr_eq(
+            error.current().expect("original snapshot"),
+            &original
+        ));
+        assert_eq!(calls.load_seq_cst(), 1);
+        assert!(Arc::ptr_eq(&state.load(), &original));
+        let diagnostic = error.diagnostic().expect("timer diagnostic");
+        assert_eq!(diagnostic.kind(), qubit_cas::CasDiagnosticKind::Timer);
+        if let Some(report) = report {
+            assert_eq!(report.attempts_total(), 1);
+            assert_eq!(report.retry_errors(), 1);
+            assert_eq!(report.timeouts(), 0);
+            assert_eq!(
+                report.outcome(),
+                CasExecutionOutcome::ErrorRetryInfrastructure
+            );
+        }
+    }
+}
+
+#[async_test(start_paused = true)]
 async fn test_flow_timeout_during_attempt_and_backoff_preserves_precedence() {
     for path in 0..3 {
         for in_backoff in [false, true] {
