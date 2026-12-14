@@ -257,10 +257,7 @@ async fn test_retried_timeout_snapshot_tracks_last_attempt_and_report() {
                 _ = tokio::task::yield_now() => {}
             }
         }
-        assert!(
-            calls.load_seq_cst() >= 1,
-            "first attempt did not start after 32 polls"
-        );
+        assert!(calls.load_seq_cst() >= 1, "first attempt did not start after 32 polls");
         assert!(Arc::ptr_eq(&snapshots.lock().expect("snapshot log")[0], &a));
         assert!(Arc::ptr_eq(&state.load(), &b));
         advance(Duration::from_millis(10)).await;
@@ -274,10 +271,7 @@ async fn test_retried_timeout_snapshot_tracks_last_attempt_and_report() {
                 _ = tokio::task::yield_now() => {}
             }
         }
-        assert!(
-            calls.load_seq_cst() >= 2,
-            "second attempt did not start after 32 polls"
-        );
+        assert!(calls.load_seq_cst() >= 2, "second attempt did not start after 32 polls");
         assert!(Arc::ptr_eq(&snapshots.lock().expect("snapshot log")[1], &b));
         assert!(Arc::ptr_eq(&state.load(), &c));
         advance(Duration::from_millis(10)).await;
@@ -292,8 +286,7 @@ async fn test_retried_timeout_snapshot_tracks_last_attempt_and_report() {
                 _ = tokio::task::yield_now() => {}
             }
         }
-        let (result, report) = completed
-            .expect("execution did not finish after the second deadline within 32 polls");
+        let (result, report) = completed.expect("execution did not finish after the second deadline within 32 polls");
         let error = result.expect_err("both attempts time out");
         assert_eq!(error.kind(), CasErrorKind::AttemptTimeout);
         assert_eq!(error.attempts(), 2);

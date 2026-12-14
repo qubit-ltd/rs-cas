@@ -115,8 +115,8 @@ impl<T, E> CasExecutor<T, E> {
     {
         match attempt {
             Ok(success) => {
-                // This adapter registers no completion observers; only retry context is
-                // projected.
+                // This adapter registers no completion observers; only retry
+                // context is projected.
                 let (success, context, diagnostics) = success.into_parts();
                 debug_assert!(diagnostics.is_empty(), "CAS installs no completion callbacks");
                 let attempts_total = context.attempts();

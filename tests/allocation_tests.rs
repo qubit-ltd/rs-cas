@@ -70,7 +70,8 @@ unsafe impl GlobalAlloc for CountingAllocator {
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         record();
-        // SAFETY: System owns the pointer and receives the caller's original layout.
+        // SAFETY: System owns the pointer and receives the caller's original
+        // layout.
         unsafe { System.realloc(ptr, layout, size) }
     }
 }

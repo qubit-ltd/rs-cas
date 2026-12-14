@@ -96,8 +96,8 @@ impl<T, E> CasExecutor<T, E> {
         let attempt = Retry::new(self.result_retry()).run(|| run_sync_attempt(state, &operation));
         match attempt {
             Ok(success) => {
-                // This adapter registers no completion observers; only retry context is
-                // projected.
+                // This adapter registers no completion observers; only retry
+                // context is projected.
                 let (success, context, diagnostics) = success.into_parts();
                 debug_assert!(diagnostics.is_empty(), "CAS installs no completion callbacks");
                 Ok(super::finalization::enrich_success(success, context))
