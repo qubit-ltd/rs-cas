@@ -4,7 +4,7 @@ version = "0.12.9"
 edition = "2024"
 # Keep public contracts in one harness to share fixtures and inline coverage maps.
 autotests = false
-rust-version = "1.94"
+rust-version = "1.100.1"
 authors = ["Haixing Hu <starfish.hu@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/qubit-ltd/rs-cas"
@@ -48,7 +48,7 @@ tokio = ["dep:tokio", "qubit-retry/tokio"]
 [dependencies]
 tokio = { version = "^1.54", features = ["time", "rt"], optional = true }
 
-qubit-atomic = "^0.17"
+qubit-atomic = { version = "0.19", path = "../rs-atomic" }
 qubit-error = "^0.2"
 qubit-function = "^0.18"
 qubit-retry = "^0.26"
