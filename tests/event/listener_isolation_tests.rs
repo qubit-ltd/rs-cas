@@ -261,6 +261,41 @@ async fn test_owned_hook_capture_drop_panic_propagates_after_async_commit() {
     assert_eq!(invoked.load_seq_cst(), 1);
 }
 
+#[cfg(all(panic = "unwind", feature = "tokio"))]
+#[tokio::test]
+async fn test_unpolled_async_future_drop_propagates_owned_hook_capture_panic() {
+    let state = AtomicRef::from_value(3usize);
+    let factory_calls = Arc::new(AtomicUsize::new(0));
+    let listener_calls = Arc::new(AtomicUsize::new(0));
+    let factory_calls_observed = Arc::clone(&factory_calls);
+    let listener_calls_observed = Arc::clone(&listener_calls);
+    let capture = PanicOnDropCapture;
+    let hooks = CasHooks::new().on_event(move |_: &CasEvent| {
+        let _capture = &capture;
+        listener_calls_observed.fetch_add(1);
+    });
+    let executor = CasExecutor::<usize, ()>::builder().build().expect("executor");
+    let future = executor.execute_async_with_hooks(
+        &state,
+        move |_: Arc<usize>| {
+            factory_calls_observed.fetch_add(1);
+            async { CasDecision::finish(()) }
+        },
+        hooks,
+    );
+
+    let panic = catch_unwind(AssertUnwindSafe(|| drop(future)));
+
+    let panic = panic.expect_err("dropping the unpolled future must propagate the last capture drop");
+    assert_eq!(
+        panic.downcast_ref::<&str>(),
+        Some(&"owned hook capture destructor failed")
+    );
+    assert_eq!(factory_calls.load_seq_cst(), 0);
+    assert_eq!(listener_calls.load_seq_cst(), 0);
+    assert_eq!(*state.load(), 3);
+}
+
 #[test]
 fn test_listener_owned_and_non_string_panics_remain_diagnostic_only() {
     for string_payload in [true, false] {

@@ -152,9 +152,14 @@ The observability-overhead benchmark interleaves six variants over nine measured
 
 See the [user guide](user_guide.md).
 
-Installed configuration is read through four CAS getters: max_attempts,
-max_retries, max_operation_elapsed, and max_total_elapsed. Reads allocate nothing
-and do not initialize OnceLock. Public signatures do not expose RetryPolicy.
+Installed configuration is read through six CAS getters: `max_attempts()` and
+`max_retries()` report attempt counts; `max_operation_elapsed()` and
+`max_total_elapsed()` report soft admission budgets; `attempt_timeout()` and
+`flow_timeout()` report hard cooperative deadlines for async execution. The
+soft budgets apply before the first and every later attempt, while an admitted
+attempt can still complete successfully after a budget expires. Reads allocate
+nothing and do not initialize OnceLock. Public signatures do not expose
+RetryPolicy.
 AtomicRef, Function/Consumer, and default CasBoxError remain intentional public boundaries.
 
 CI is configured by `.github/workflows/ci.yml`, which runs on pushes to `main`,
