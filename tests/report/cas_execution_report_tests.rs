@@ -7,8 +7,7 @@
 // =============================================================================
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use std::time::Duration;
 
 use qubit_atomic::AtomicRef;
@@ -41,7 +40,7 @@ fn test_report_exposes_counts_ratios_and_limits() {
         .expect("executor should build");
 
     let outcome = executor.execute(&state, |current: &usize| {
-        if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+        if attempts.seq_cst().fetch_add(1) == 0 {
             state.store(Arc::new(*current + 1));
         }
         CasDecision::update(*current + 1, *current + 10)
@@ -85,7 +84,7 @@ fn test_report_contention_threshold_matching() {
         .expect("executor should build");
 
     let outcome = executor.execute(&state, |current: &usize| {
-        if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+        if attempts.seq_cst().fetch_add(1) == 0 {
             state.store(Arc::new(*current + 1));
         }
         CasDecision::update(*current + 1, ())
