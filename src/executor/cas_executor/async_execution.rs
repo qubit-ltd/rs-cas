@@ -182,10 +182,15 @@ impl<T, E> CasExecutor<T, E> {
     /// # Panics
     /// An operation panic propagates to the caller.
     /// Polling this future without an entered Tokio runtime also panics before
-    /// the operation starts.
+    /// the operation starts. A panic from dropping a callback-owned value also
+    /// propagates after execution completes.
     ///
-    /// Listener panics are isolated and recorded in the execution report;
-    /// they do not alter the CAS terminal result.
+    /// Listener invocation panics are isolated and recorded in the execution
+    /// report; they do not alter the CAS terminal result. Panic-payload cleanup
+    /// is also isolated. Destructors for values owned by a callback run when
+    /// its hook registration is dropped outside that isolation boundary, so a
+    /// panic from such a destructor propagates after execution has completed
+    /// and any state update has been committed.
     #[cfg(feature = "tokio")]
     pub async fn execute_async_with_hooks<R, O, Fut>(
         &self,

@@ -109,8 +109,12 @@ impl<T, E> CasExecutor<T, E> {
     /// Executes one synchronous CAS operation with lifecycle hooks.
     ///
     /// Synchronous execution ignores configured asynchronous timeouts.
-    /// Listener panics are isolated in unwind builds and recorded in the
-    /// execution report; they do not alter the CAS terminal result.
+    /// Listener invocation panics are isolated in unwind builds and recorded
+    /// in the execution report; they do not alter the CAS terminal result.
+    /// Panic-payload cleanup is also isolated. Destructors for values owned by
+    /// a callback run when its hook registration is dropped outside that
+    /// isolation boundary, so a panic from such a destructor propagates after
+    /// the execution has completed and any state update has been committed.
     ///
     /// # Type Parameters
     /// - `R`: Output moved to the caller only after a successful attempt.
@@ -127,7 +131,8 @@ impl<T, E> CasExecutor<T, E> {
     ///
     /// # Panics
     /// Operation panics propagate. Panics if the internal report mutex has
-    /// been poisoned.
+    /// been poisoned. A panic from dropping a callback-owned value also
+    /// propagates after execution completes.
     ///
     /// # Blocking
     /// Configured retry delays block the calling thread until execution ends.
