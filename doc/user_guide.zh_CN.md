@@ -103,12 +103,16 @@ fn main() {
 ## 5. 软预算与硬超时
 
 `max_operation_elapsed` 限制尝试累计耗时（包括 CAS 适配工作）；`max_total_elapsed`
-覆盖 retry flow 的操作、退避和控制回调。这两个软预算只决定是否允许后续尝试，
-已经准入的操作可以成功提交，成功结果不会因预算耗尽被撤销。
+覆盖 retry flow 的操作、退避和控制回调。这两个软预算在首次尝试和每次后续尝试前
+都会参与准入。任一项设为 `Some(Duration::ZERO)` 都可能在工作开始前停止执行。它们
+只控制准入；已经准入的操作仍可在预算耗尽后成功提交，成功结果会保留。
 
 `flow_timeout` 覆盖异步 retry flow 的尝试和退避，不涵盖开始/结束 hooks 的全部耗时。
-`attempt_timeout` 限制单次异步尝试；默认超时终止，`retry_on_timeout()` 则继续重试。
-同步入口忽略这两种硬 timeout。它们依赖 future 让出执行权，不能抢占阻塞调用或持续占用 CPU 的代码。
+`attempt_timeout` 限制单次异步尝试；默认超时终止，`retry_on_timeout()` 仅允许已开始的尝试超时后重试。
+计时器在尝试准入前注册，因此零单次期限可在工作开始前停止执行；即使配置了
+`retry_on_timeout()`，结果仍是 `AttemptTimeout`、零次尝试、无快照，也不会产生
+`AttemptFailed` 或 `RetryScheduled`。只有已开始尝试的超时才进入重试决策。同步入口忽略这两种硬 timeout。
+它们依赖 future 让出执行权，不能抢占阻塞调用或持续占用 CPU 的代码。
 
 在已准入的 attempt 中，如果 operation 和超时计时器在同次 poll 中都已就绪，operation 结果优先；
 即使 operation 此前已让出执行权也如此。因此，硬超时不保证截止时刻之后绝不提交状态。若超时
@@ -159,8 +163,10 @@ async fn main() {
 `on_contention_alert` 同时注册阈值和告警回调。没有额外的观测模式枚举。
 
 报告记录尝试、冲突、业务重试、超时、耗时和终态。`timeouts()` 仅统计已开始的异步尝试被单次或流程硬期限中断的次数；退避期间或首次尝试开始前发生的流程超时不增加该计数。listener 在执行线程运行，应快速且非阻塞。
+
 在 unwind 构建中，listener panic 被隔离并记入最终报告的 `listener_failures()`；业务结果不变。
-完成事件携带调用该 listener 之前的报告快照，不能包含它自身稍后发生的 panic。
+完成事件和告警 hook 的故障都从最终报告的 `listener_failures()` 读取。完成事件携带调用该 listener 之前的报告快照，不能包含它自身稍后发生的 panic。
+retry 完成回调诊断由 `CasError::completion_diagnostics()` 读取；当前 CAS 公共入口没有注册该 retry 回调。
 用户 operation 的 panic 继续向外传播；panic=abort 构建不提供隔离保证。
 
 ### 告警与事件时序
@@ -231,8 +237,9 @@ fn main() {
 退避超时保留已有失败；尚未开始第一次尝试时可以是 None。终止时不会重新 load 拼接较新的状态。
 
 `diagnostic()` 可返回 Cancellation、Callback、Clock、Timer 等 CAS 自有分类及原始诊断文本；
-`completion_diagnostics()` 按顺序保留终态冻结后的回调失败。程序判断使用 kind，message 仅用于排障，
-不依赖其文本格式。普通 Abort/冲突/预算/超时没有基础设施诊断。drop 取消 future 不会返回 CasError。
+CAS 完成事件和告警 hook 的故障从最终报告的 `listener_failures()` 读取；
+`completion_diagnostics()` 按顺序保留终态冻结后的 retry 完成回调失败。当前 CAS 公共入口没有注册该回调。
+程序判断使用 kind，message 仅用于排障，不依赖其文本格式。普通 Abort/冲突/预算/超时没有基础设施诊断。drop 取消 future 不会返回 CasError。
 
 库存不足属于业务终止，应检查结构化分类并读取原始错误：
 

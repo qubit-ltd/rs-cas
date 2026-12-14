@@ -191,8 +191,10 @@ impl<T, E> CasBuilder<T, E> {
     ///
     /// # Parameters
     /// - `max_operation_elapsed`: `Some` soft budget for cumulative operation
-    ///   and CAS adapter work; `None` disables this admission check. Admitted
-    ///   successful commits are retained even when they exceed the budget.
+    ///   and CAS adapter work; `None` disables this admission check. It applies
+    ///   before the first and every later attempt. `Some(Duration::ZERO)` may
+    ///   stop execution before work starts. An admitted successful commit is
+    ///   retained even when it exceeds the budget.
     ///
     /// # Returns
     /// The updated builder.
@@ -206,7 +208,9 @@ impl<T, E> CasBuilder<T, E> {
     ///
     /// # Parameters
     /// - `max_total_elapsed`: `Some` soft budget including backoff; `None`
-    ///   disables this check. It cannot cancel an already admitted operation.
+    ///   disables this check. It applies before the first and every later
+    ///   attempt. `Some(Duration::ZERO)` may stop execution before work starts.
+    ///   It cannot cancel an already admitted operation or revoke its success.
     ///
     /// # Returns
     /// The updated builder.
@@ -322,8 +326,13 @@ impl<T, E> CasBuilder<T, E> {
     ///
     /// # Parameters
     /// - `attempt_timeout`: `Some` enables a cooperative async deadline; `None`
-    ///   disables it. Synchronous calls ignore it; blocking operation code
-    ///   cannot be preempted, and cancellation does not undo side effects.
+    ///   disables it. Timer registration precedes attempt admission, so a zero
+    ///   timeout can stop execution before work starts. With
+    ///   `retry_on_timeout()`, this produces `AttemptTimeout` with zero attempts,
+    ///   no snapshot, and no `AttemptFailed` or `RetryScheduled` event. Only a
+    ///   timeout of a started attempt enters the retry decision. Synchronous
+    ///   calls ignore it; blocking operation code cannot be preempted, and
+    ///   cancellation does not undo side effects.
     ///   Within an admitted attempt, a ready operation wins when both it and
     ///   the timeout timer are ready in the same poll, even if it yielded
     ///   earlier; the deadline is not a strict publication cutoff. See the
@@ -338,7 +347,11 @@ impl<T, E> CasBuilder<T, E> {
         self
     }
 
-    /// Retries attempts that exceed the configured timeout.
+    /// Retries started attempts that exceed the configured timeout.
+    ///
+    /// A timeout before the first attempt is admitted still terminates with
+    /// `AttemptTimeout`; it does not count as an attempt or enter the retry
+    /// decision. See [`Self::attempt_timeout`].
     ///
     /// # Returns
     /// The updated builder.

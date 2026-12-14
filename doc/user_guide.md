@@ -125,14 +125,21 @@ fn main() {
 
 `max_operation_elapsed` measures accumulated attempt time, including CAS adapter
 work. `max_total_elapsed` covers operations, backoff, and control callbacks in
-the retry flow. Both are soft admission budgets: an admitted operation may still
-commit successfully after the budget expires.
+the retry flow. Both soft budgets apply before the first attempt and every later
+attempt. Either may be set to `Some(Duration::ZERO)` to stop execution before
+work starts. They only govern admission: an admitted operation may still commit
+successfully after a budget expires, and that success is retained.
 
 `flow_timeout` covers async attempts and backoff, excluding the full cost of
 start/finish hooks. `attempt_timeout` bounds an async attempt. Timeout aborts by
-default; `retry_on_timeout()` permits retry. Synchronous entry points ignore
-both hard timeouts. Deadlines are cooperative: blocking calls or futures that
-never yield cannot be preempted reliably.
+default; `retry_on_timeout()` permits retry after a started attempt times out.
+The attempt timer is registered before admission. A zero attempt timeout can
+therefore stop execution before work starts; even with `retry_on_timeout()`, it
+returns `AttemptTimeout` with zero attempts and no snapshot, and emits neither
+`AttemptFailed` nor `RetryScheduled`. Only a timeout of a started attempt enters
+the retry decision. Synchronous entry points ignore both hard timeouts. Deadlines
+are cooperative: blocking calls or futures that never yield cannot be preempted
+reliably.
 
 Within an admitted attempt, a ready operation wins when both the operation and
 its timeout timer are ready in the same poll, even if the operation previously
@@ -196,7 +203,11 @@ attempt do not increment it. Listeners run inline and must remain inexpensive an
 non-blocking. With unwinding enabled, listener panics are isolated and retained
 in the final report's `listener_failures()` without changing the business result.
 The finished event contains the report snapshot before that listener runs; it
-cannot include its own later panic. Operation panics propagate. Panic isolation
+cannot include its own later panic. Completion event and warning hook failures
+are read from the final report's `listener_failures()`. Retry completion callback
+diagnostics are available from `CasError::completion_diagnostics()`; current CAS
+public entry points do not register that retry callback. Operation panics
+propagate. Panic isolation
 does not apply to panic=abort builds.
 
 ### Alerts and event ordering
@@ -274,9 +285,12 @@ loaded value. An attempt timeout retains its starting snapshot; a backoff timeou
 keeps the preceding failure. Before the first attempt it may be None.
 
 `diagnostic()` retains CAS-owned Cancellation, Callback, Clock, Timer, or other
-infrastructure classifications with their diagnostic text. `completion_diagnostics()`
-retains callback failures after the terminal result was frozen, in order.
-Use the category in program logic; message wording is for troubleshooting only.
+infrastructure classifications with their diagnostic text. CAS completion
+event and warning hook failures are read from the final report's
+`listener_failures()`. `completion_diagnostics()` retains retry completion
+callback failures after the terminal result was frozen, in order; current CAS
+public entry points do not register that retry callback. Use the category in
+program logic; message wording is for troubleshooting only.
 Ordinary abort, conflict, budget, and timeout termination have no infrastructure
 diagnostic. Dropping a future does not return a cancellation CasError.
 
