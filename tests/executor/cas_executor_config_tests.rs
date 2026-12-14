@@ -7,8 +7,7 @@
 // =============================================================================
 //! Executor reuse and builder override contracts.
 
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use std::sync::mpsc::channel;
 use std::thread::scope;
 use std::thread::spawn;
@@ -220,7 +219,7 @@ fn test_no_delay_replaces_fixed_delay_and_zero_fixed_is_equivalent() {
             let state = AtomicRef::from_value(0usize);
             let ok = executor
                 .execute_result(&state, |_: &usize| {
-                    if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                    if counter.seq_cst().fetch_add(1) == 0 {
                         CasDecision::retry(())
                     } else {
                         CasDecision::finish(17)

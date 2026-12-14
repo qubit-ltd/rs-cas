@@ -11,8 +11,7 @@ use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::panic::panic_any;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 
 use qubit_atomic::AtomicRef;
 use qubit_cas::CasAlert;
@@ -85,7 +84,7 @@ fn test_each_listener_panic_is_retained_without_changing_success() {
         let outcome = executor.execute_with_hooks(
             &state,
             |current: &usize| {
-                if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                if counter.seq_cst().fetch_add(1) == 0 {
                     state.store(Arc::new(7));
                 }
                 CasDecision::update(*current + 1, ())
@@ -111,7 +110,7 @@ fn test_all_listener_panics_preserve_order_and_finished_snapshot() {
     let observed = Arc::clone(&finished_count);
     let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
         if let CasEvent::ExecutionFinished { report } = event {
-            observed.store(report.listener_failures().len(), Ordering::SeqCst);
+            observed.store_seq_cst(report.listener_failures().len());
         }
         panic!("listener failed");
     });
@@ -122,7 +121,7 @@ fn test_all_listener_panics_preserve_order_and_finished_snapshot() {
         .execute_with_hooks(
             &state,
             |_: &usize| {
-                if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                if counter.seq_cst().fetch_add(1) == 0 {
                     CasDecision::retry(())
                 } else {
                     CasDecision::finish(())
@@ -150,7 +149,7 @@ fn test_all_listener_panics_preserve_order_and_finished_snapshot() {
             CasListenerKind::ExecutionFinished
         ]
     );
-    assert_eq!(finished_count.load(Ordering::SeqCst), 3);
+    assert_eq!(finished_count.load_seq_cst(), 3);
 }
 
 #[test]
@@ -265,7 +264,7 @@ fn test_contention_alert_payload_drop_panic_is_isolated() {
         executor.execute_with_hooks(
             &state,
             |current: &usize| {
-                if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                if counter.seq_cst().fetch_add(1) == 0 {
                     state.store(Arc::new(7));
                 }
                 CasDecision::update(*current + 1, ())

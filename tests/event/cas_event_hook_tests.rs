@@ -7,8 +7,7 @@
 // =============================================================================
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
+use qubit_atomic::atomic::primitive::AtomicBool;
 use std::time::Instant;
 
 use qubit_cas::CasEvent;
@@ -38,7 +37,7 @@ fn test_event_hook_alias_accepts_arc_consumer() {
     let observed_flag = Arc::clone(&observed);
     let hook: CasEventHook = ArcConsumer::new(move |event: &CasEvent| {
         if matches!(event, CasEvent::ExecutionStarted { .. }) {
-            observed_flag.store(true, Ordering::SeqCst);
+            observed_flag.store_seq_cst(true);
         }
     });
     accept_event_hook(hook.clone());
@@ -47,7 +46,7 @@ fn test_event_hook_alias_accepts_arc_consumer() {
         started_at: Instant::now(),
     });
     assert!(
-        observed.load(Ordering::SeqCst),
+        observed.load_seq_cst(),
         "event hook should receive the execution-started event"
     );
 }

@@ -9,9 +9,8 @@
 #[cfg(feature = "tokio")]
 use std::sync::Arc;
 #[cfg(feature = "tokio")]
-use std::sync::atomic::AtomicUsize;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 #[cfg(feature = "tokio")]
-use std::sync::atomic::Ordering;
 #[cfg(feature = "tokio")]
 use std::time::Duration;
 
@@ -49,7 +48,7 @@ async fn test_retry_on_timeout_continues_execution() {
         .execute_async(&state, {
             let attempts = Arc::clone(&attempts);
             move |_current: Arc<usize>| {
-                let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+                let attempt = attempts.seq_cst().fetch_add(1);
                 async move {
                     if attempt == 0 {
                         sleep(Duration::from_millis(20)).await;

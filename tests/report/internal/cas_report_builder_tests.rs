@@ -9,8 +9,7 @@
 //! Verifies report accumulation through the public executor API.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 
 use qubit_atomic::AtomicRef;
 use qubit_cas::CasDecision;
@@ -30,7 +29,7 @@ fn test_report_builder_records_conflicts_and_retry_errors_via_executor() {
         .expect("executor should build");
 
     let outcome = executor.execute(&state, |current: &usize| {
-        match attempts.fetch_add(1, Ordering::SeqCst) {
+        match attempts.seq_cst().fetch_add(1) {
             0 => {
                 state.store(Arc::new(*current + 1));
                 CasDecision::update(*current + 1, ())

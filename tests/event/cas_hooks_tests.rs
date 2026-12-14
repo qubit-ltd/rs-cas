@@ -9,8 +9,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use std::time::Duration;
 
 use qubit_atomic::AtomicRef;
@@ -79,7 +78,7 @@ fn test_contention_registration_replaces_callback_and_thresholds() {
         })
         .on_contention_alert(ContentionThresholds::default(), move |alert: &CasAlert| {
             assert_eq!(alert.report().conflicts(), 3);
-            count.fetch_add(1, Ordering::SeqCst);
+            count.seq_cst().fetch_add(1);
         });
     let outcome = CasExecutor::<usize, ()>::builder()
         .max_attempts(3)
@@ -94,7 +93,7 @@ fn test_contention_registration_replaces_callback_and_thresholds() {
             hooks,
         );
     assert!(outcome.is_err(), "forced conflicts should exhaust the retry limit");
-    assert_eq!(observed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.load_seq_cst(), 1);
     assert!(
         outcome.report().listener_failures().is_empty(),
         "contention callbacks should complete without listener failures"
@@ -109,7 +108,7 @@ fn test_contention_alerts_require_registration_and_all_thresholds() {
         let count = Arc::clone(&observed);
         let hooks = if registered {
             CasHooks::new().on_contention_alert(ContentionThresholds::new(4, 1, 0.3), move |_: &CasAlert| {
-                count.fetch_add(1, Ordering::SeqCst);
+                count.seq_cst().fetch_add(1);
             })
         } else {
             CasHooks::new()
@@ -128,7 +127,7 @@ fn test_contention_alerts_require_registration_and_all_thresholds() {
             );
         assert!(outcome.is_err(), "forced conflicts should exhaust the retry limit");
         assert_eq!(outcome.report().conflicts(), 3);
-        assert_eq!(observed.load(Ordering::SeqCst), 0);
+        assert_eq!(observed.load_seq_cst(), 0);
         assert!(
             outcome.report().listener_failures().is_empty(),
             "registration state {registered} should not cause listener failures"

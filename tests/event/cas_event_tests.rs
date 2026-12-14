@@ -9,8 +9,7 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use std::time::Duration;
 
 use qubit_atomic::AtomicRef;
@@ -44,7 +43,7 @@ fn test_retry_scheduled_requires_remaining_attempts() {
         let result = executor.execute_with_hooks(
             &state,
             |_: &usize| {
-                if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                if attempts.seq_cst().fetch_add(1) == 0 {
                     CasDecision::retry(())
                 } else {
                     CasDecision::finish(())
@@ -74,7 +73,7 @@ fn test_budget_rejection_does_not_emit_retry_scheduled() {
     let observed = Arc::clone(&scheduled);
     let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
         if matches!(event, CasEvent::RetryScheduled { .. }) {
-            observed.fetch_add(1, Ordering::SeqCst);
+            observed.seq_cst().fetch_add(1);
         }
     });
     let outcome = CasExecutor::<usize, &'static str>::builder()
@@ -97,7 +96,7 @@ fn test_budget_rejection_does_not_emit_retry_scheduled() {
     assert_eq!(error.attempts(), 1, "backoff termination must prevent a second attempt");
     assert_eq!(error.error(), Some(&"busy"), "the last retry reason must be retained");
     assert_eq!(
-        scheduled.load(Ordering::SeqCst),
+        scheduled.load_seq_cst(),
         0,
         "rejected backoff must not emit a scheduling event"
     );
@@ -111,7 +110,7 @@ async fn test_scheduled_retry_can_still_end_before_another_attempt() {
     let observed = Arc::clone(&scheduled);
     let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
         if matches!(event, CasEvent::RetryScheduled { .. }) {
-            observed.fetch_add(1, Ordering::SeqCst);
+            observed.seq_cst().fetch_add(1);
         }
     });
     let outcome = CasExecutor::<usize, &'static str>::builder()
@@ -140,7 +139,7 @@ async fn test_scheduled_retry_can_still_end_before_another_attempt() {
         "deadline termination must retain the original state"
     );
     assert_eq!(
-        scheduled.load(Ordering::SeqCst),
+        scheduled.load_seq_cst(),
         1,
         "admitted backoff must emit one scheduling event"
     );
