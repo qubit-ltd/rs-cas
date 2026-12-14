@@ -14,12 +14,10 @@ use std::future::pending;
 use std::future::poll_fn;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::task::Poll;
 use std::time::Duration;
 
+use qubit_atomic::atomic::primitive::{AtomicBool, AtomicUsize};
 use qubit_atomic::AtomicRef;
 use qubit_cas::CasDecision;
 use qubit_cas::CasError;
@@ -82,7 +80,7 @@ struct OperationDrop<'a>(&'a AtomicBool);
 
 impl Drop for OperationDrop<'_> {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.0.store_seq_cst(true);
     }
 }
 
@@ -103,7 +101,7 @@ async fn test_interleaved_async_updates_recompute_after_conflict() {
         let log_a: EventLog = Arc::new(Mutex::new(Vec::new()));
         let log_b: EventLog = Arc::new(Mutex::new(Vec::new()));
         let operation_a = |current: Arc<usize>| {
-            let first = calls_a.fetch_add(1, Ordering::SeqCst) == 0;
+            let first = calls_a.seq_cst().fetch_add(1) == 0;
             let gate = &gate_a;
             async move {
                 if first {
@@ -113,7 +111,7 @@ async fn test_interleaved_async_updates_recompute_after_conflict() {
             }
         };
         let operation_b = |current: Arc<usize>| {
-            let first = calls_b.fetch_add(1, Ordering::SeqCst) == 0;
+            let first = calls_b.seq_cst().fetch_add(1) == 0;
             let gate = &gate_b;
             async move {
                 if first {
@@ -130,8 +128,8 @@ async fn test_interleaved_async_updates_recompute_after_conflict() {
             Poll::Ready(())
         })
         .await;
-        assert_eq!(calls_a.load(Ordering::SeqCst), 1);
-        assert_eq!(calls_b.load(Ordering::SeqCst), 1);
+        assert_eq!(calls_a.load_seq_cst(), 1);
+        assert_eq!(calls_b.load_seq_cst(), 1);
         assert_eq!(*state.load(), 0);
         gate_a.notify_one();
         let (a_result, a_report) = a.await;
@@ -142,8 +140,8 @@ async fn test_interleaved_async_updates_recompute_after_conflict() {
         let b_success = b_result.expect("second writer recomputes");
         assert_eq!(a_success.attempts(), 1);
         assert_eq!(b_success.attempts(), 2);
-        assert_eq!(calls_a.load(Ordering::SeqCst), 1);
-        assert_eq!(calls_b.load(Ordering::SeqCst), 2);
+        assert_eq!(calls_a.load_seq_cst(), 1);
+        assert_eq!(calls_b.load_seq_cst(), 2);
         assert_eq!(**a_success.previous().expect("update"), 0);
         assert_eq!(**a_success.current(), 1);
         assert_eq!(*a_success.output(), 0);
@@ -218,7 +216,7 @@ async fn test_async_timeout_and_cancellation_remain_execution_local() {
             })
             .await;
             assert_eq!(*state.load(), 0);
-            assert!(!dropped.load(Ordering::SeqCst));
+            assert!(!dropped.load_seq_cst());
             gate.notify_one();
             let (fast_result, fast_report) = fast.await;
             let success = fast_result.expect("other execution commits independently");
@@ -226,7 +224,7 @@ async fn test_async_timeout_and_cancellation_remain_execution_local() {
             assert_eq!(**success.previous().expect("update"), 0);
             assert_eq!(**success.current(), 1);
             assert_eq!(*success.output(), 0);
-            assert!(!dropped.load(Ordering::SeqCst));
+            assert!(!dropped.load_seq_cst());
             if cancel {
                 drop(slow);
             } else {
@@ -248,7 +246,7 @@ async fn test_async_timeout_and_cancellation_remain_execution_local() {
                     assert!(report.listener_failures().is_empty());
                 }
             }
-            assert!(dropped.load(Ordering::SeqCst));
+            assert!(dropped.load_seq_cst());
             assert_eq!(*state.load(), 1);
             assert!(Arc::ptr_eq(success.current(), &state.load()));
             if let Some(report) = fast_report {

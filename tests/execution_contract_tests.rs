@@ -8,11 +8,10 @@
 //! Equivalent decisions and soft budgets across synchronous facades.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::thread::sleep;
 use std::time::Duration;
 
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_atomic::AtomicRef;
 use qubit_cas::CasDecision;
 use qubit_cas::CasError;
@@ -67,7 +66,7 @@ fn test_sync_paths_agree_on_decisions_and_failure_precedence() {
                 .build()
                 .expect("valid policy");
             let (result, report) = run_path(path, &executor, &state, |current| {
-                let attempt = counter.fetch_add(1, Ordering::SeqCst);
+                let attempt = counter.seq_cst().fetch_add(1);
                 match scenario {
                     0 => CasDecision::update(*current + 1, 17),
                     1 => CasDecision::finish(17),
@@ -163,7 +162,7 @@ fn test_sync_soft_budgets_preserve_admitted_success_and_stop_retry() {
                 .build()
                 .expect("valid soft budget");
                 let (result, report) = run_path(path, &executor, &state, |_| {
-                    calls.fetch_add(1, Ordering::SeqCst);
+                    calls.seq_cst().fetch_add(1);
                     sleep(work);
                     match decision {
                         0 => CasDecision::update(1, 1),
@@ -171,7 +170,7 @@ fn test_sync_soft_budgets_preserve_admitted_success_and_stop_retry() {
                         _ => CasDecision::retry("late"),
                     }
                 });
-                let observed_calls = calls.load(Ordering::SeqCst);
+                let observed_calls = calls.load_seq_cst();
                 if observed_calls == 0 {
                     // Total time can expire before the first admission.
                     assert!(!operation_budget, "an unused operation budget cannot expire");
@@ -270,12 +269,12 @@ fn test_sync_paths_ignore_async_hard_timeouts() {
                 .build()
                 .expect("valid hard timeouts");
             let (result, report) = run_path(path, &executor, &state, |current| {
-                calls.fetch_add(1, Ordering::SeqCst);
+                calls.seq_cst().fetch_add(1);
                 CasDecision::update(*current + 1, *current + 1)
             });
             let success = result.expect("sync execution ignores async hard timeouts");
             assert!(success.is_updated());
-            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(calls.load_seq_cst(), 1);
             assert_eq!(success.attempts(), 1);
             assert_eq!(**success.current(), 8);
             assert_eq!(*success.output(), 8);
@@ -302,7 +301,7 @@ fn test_sync_identity_contract() {
                 .build()
                 .expect("valid policy");
             let (result, report) = run_path(path, &executor, &state, |current| {
-                calls.fetch_add(1, Ordering::SeqCst);
+                calls.seq_cst().fetch_add(1);
                 if restore_original {
                     state.store(Arc::new(9));
                     state.store(Arc::clone(&original));
@@ -311,7 +310,7 @@ fn test_sync_identity_contract() {
                 }
                 CasDecision::update(*current + 1, 17)
             });
-            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(calls.load_seq_cst(), 1);
             if restore_original {
                 let success = result.expect("restored allocation admits CAS");
                 assert!(Arc::ptr_eq(success.previous().expect("update"), &original));

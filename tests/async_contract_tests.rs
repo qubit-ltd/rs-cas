@@ -15,14 +15,12 @@ use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::pin::pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::task::Context;
 use std::task::Poll;
 use std::task::Waker;
 use std::time::Duration;
 
+use qubit_atomic::atomic::primitive::{AtomicBool, AtomicUsize};
 use qubit_atomic::AtomicRef;
 use qubit_cas::CasDecision;
 use qubit_cas::CasError;
@@ -50,7 +48,7 @@ fn test_async_paths_require_entered_tokio_runtime() {
         let executor = CasExecutor::builder().build().expect("valid policy");
         let calls = AtomicUsize::new(0);
         let mut future = pin!(run_path(path, &executor, &state, |_| {
-            calls.fetch_add(1, Ordering::SeqCst);
+            calls.seq_cst().fetch_add(1);
             async { CasDecision::finish(17) }
         }));
         let waker = Waker::noop();
@@ -61,7 +59,7 @@ fn test_async_paths_require_entered_tokio_runtime() {
         }));
 
         assert!(panic.is_err(), "facade {path} must require an entered Tokio runtime");
-        assert_eq!(calls.load(Ordering::SeqCst), 0, "facade {path} started operation");
+        assert_eq!(calls.load_seq_cst(), 0, "facade {path} started operation");
         assert_eq!(*state.load(), 7, "facade {path} changed state");
     }
 }
@@ -108,7 +106,7 @@ async fn test_async_paths_agree_on_decisions() {
                 .build()
                 .expect("valid policy");
             let (result, report) = run_path(path, &executor, &state, |current| async move {
-                let attempt = counter_ref.fetch_add(1, Ordering::SeqCst);
+                let attempt = counter_ref.seq_cst().fetch_add(1);
                 match scenario {
                     0 => CasDecision::update(*current + 1, 17),
                     1 => CasDecision::finish(17),
@@ -392,7 +390,7 @@ struct CancelGuard<'a> {
 }
 impl Drop for CancelGuard<'_> {
     fn drop(&mut self) {
-        self.dropped.store(true, Ordering::SeqCst);
+        self.dropped.store_seq_cst(true);
     }
 }
 
@@ -406,7 +404,7 @@ async fn test_cancellation_drops_in_flight_operation_without_commit_or_finished_
         let seen = Arc::clone(&finished);
         let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
             if matches!(event, CasEvent::ExecutionFinished { .. }) {
-                seen.fetch_add(1, Ordering::SeqCst);
+                seen.seq_cst().fetch_add(1);
             }
         });
         let operation = |_: Arc<usize>| async {
@@ -432,9 +430,9 @@ async fn test_cancellation_drops_in_flight_operation_without_commit_or_finished_
         })
         .await;
         drop(future);
-        assert!(dropped.load(Ordering::SeqCst));
+        assert!(dropped.load_seq_cst());
         assert_eq!(*state.load(), 0);
-        assert_eq!(finished.load(Ordering::SeqCst), 0);
+        assert_eq!(finished.load_seq_cst(), 0);
     }
 }
 
@@ -515,7 +513,7 @@ async fn test_async_identity_contract() {
             let replacement_ref = &replacement;
             let calls_ref = &calls;
             let (result, report) = run_path(path, &executor, &state, |current| async move {
-                calls_ref.fetch_add(1, Ordering::SeqCst);
+                calls_ref.seq_cst().fetch_add(1);
                 if restore_original {
                     state_ref.store(Arc::new(9));
                     state_ref.store(Arc::clone(original_ref));
@@ -525,7 +523,7 @@ async fn test_async_identity_contract() {
                 CasDecision::update(*current + 1, 17)
             })
             .await;
-            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(calls.load_seq_cst(), 1);
             if restore_original {
                 let success = result.expect("restored allocation admits CAS");
                 assert!(Arc::ptr_eq(success.previous().expect("update"), &original));

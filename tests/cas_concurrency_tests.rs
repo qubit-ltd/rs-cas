@@ -9,11 +9,9 @@
 
 use std::sync::Arc;
 use std::sync::Barrier;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::thread::scope;
 
+use qubit_atomic::atomic::primitive::{AtomicBool, AtomicUsize};
 use qubit_atomic::AtomicRef;
 use qubit_cas::CasDecision;
 use qubit_cas::CasExecutor;
@@ -30,7 +28,7 @@ struct DropTrackedOutput {
 
 impl Drop for DropTrackedOutput {
     fn drop(&mut self) {
-        self.drops.fetch_add(1, Ordering::SeqCst);
+        self.drops.seq_cst().fetch_add(1);
     }
 }
 
@@ -55,7 +53,7 @@ fn test_concurrent_updates_return_committed_pairs() {
                 for _ in 0..100 {
                     let ok = executor
                         .execute_result(state, |current: &usize| {
-                            if first.swap(false, Ordering::SeqCst) {
+                            if first.seq_cst().swap(false) {
                                 gate.wait();
                             }
                             CasDecision::update(*current + 1, *current + 1)
@@ -124,7 +122,7 @@ fn test_conflict_replays_operation_from_latest_snapshot() {
         .expect("valid policy");
     let ok = executor
         .execute_result(&state, |current: &usize| {
-            if first.swap(false, Ordering::SeqCst) {
+            if first.seq_cst().swap(false) {
                 state.store(Arc::new(7));
             }
             CasDecision::update(*current + 1, *current)
@@ -149,7 +147,7 @@ fn test_conflicted_attempt_drops_non_clone_output_and_returns_only_winner() {
 
     let success = executor
         .execute_result(&state, |current: &usize| {
-            if first.swap(false, Ordering::SeqCst) {
+            if first.seq_cst().swap(false) {
                 state.store(Arc::new(7));
             }
             CasDecision::update(
@@ -165,15 +163,15 @@ fn test_conflicted_attempt_drops_non_clone_output_and_returns_only_winner() {
     assert_eq!(2, success.attempts());
     assert_eq!(
         1,
-        drops.load(Ordering::SeqCst),
+        drops.load_seq_cst(),
         "failed attempt output must be released"
     );
 
     let output = success.into_output();
     assert_eq!(7, output.attempt_snapshot, "caller receives only the winning output");
-    assert_eq!(1, drops.load(Ordering::SeqCst), "winning output remains caller-owned");
+    assert_eq!(1, drops.load_seq_cst(), "winning output remains caller-owned");
     drop(output);
-    assert_eq!(2, drops.load(Ordering::SeqCst), "caller releases the winning output");
+    assert_eq!(2, drops.load_seq_cst(), "caller releases the winning output");
 }
 
 #[test]
