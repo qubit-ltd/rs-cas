@@ -9,9 +9,9 @@
 //! Verifies report accumulation through the public executor API.
 
 use std::sync::Arc;
-use qubit_atomic::atomic::primitive::AtomicUsize;
 
 use qubit_atomic::AtomicRef;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_cas::CasDecision;
 use qubit_cas::CasExecutionOutcome;
 use qubit_cas::CasExecutor;
@@ -28,15 +28,13 @@ fn test_report_builder_records_conflicts_and_retry_errors_via_executor() {
         .build()
         .expect("executor should build");
 
-    let outcome = executor.execute(&state, |current: &usize| {
-        match attempts.seq_cst().fetch_add(1) {
-            0 => {
-                state.store(Arc::new(*current + 1));
-                CasDecision::update(*current + 1, ())
-            }
-            1 => CasDecision::retry(TestError("retry-once")),
-            _ => CasDecision::finish(()),
+    let outcome = executor.execute(&state, |current: &usize| match attempts.seq_cst().fetch_add(1) {
+        0 => {
+            state.store(Arc::new(*current + 1));
+            CasDecision::update(*current + 1, ())
         }
+        1 => CasDecision::retry(TestError("retry-once")),
+        _ => CasDecision::finish(()),
     });
     let report = outcome.report();
 

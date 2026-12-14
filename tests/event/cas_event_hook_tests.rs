@@ -7,9 +7,9 @@
 // =============================================================================
 
 use std::sync::Arc;
-use qubit_atomic::atomic::primitive::AtomicBool;
 use std::time::Instant;
 
+use qubit_atomic::atomic::primitive::AtomicBool;
 use qubit_cas::CasEvent;
 use qubit_cas::event::CasEventHook;
 use qubit_function::ArcConsumer;

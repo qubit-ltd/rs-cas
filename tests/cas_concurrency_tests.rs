@@ -11,8 +11,9 @@ use std::sync::Arc;
 use std::sync::Barrier;
 use std::thread::scope;
 
-use qubit_atomic::atomic::primitive::{AtomicBool, AtomicUsize};
 use qubit_atomic::AtomicRef;
+use qubit_atomic::atomic::primitive::AtomicBool;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_cas::CasDecision;
 use qubit_cas::CasExecutor;
 
@@ -161,11 +162,7 @@ fn test_conflicted_attempt_drops_non_clone_output_and_returns_only_winner() {
         .expect("the replayed attempt should commit");
 
     assert_eq!(2, success.attempts());
-    assert_eq!(
-        1,
-        drops.load_seq_cst(),
-        "failed attempt output must be released"
-    );
+    assert_eq!(1, drops.load_seq_cst(), "failed attempt output must be released");
 
     let output = success.into_output();
     assert_eq!(7, output.attempt_snapshot, "caller receives only the winning output");

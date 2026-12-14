@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
 
-use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_atomic::AtomicRef;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_cas::CasDecision;
 use qubit_cas::CasError;
 use qubit_cas::CasErrorKind;

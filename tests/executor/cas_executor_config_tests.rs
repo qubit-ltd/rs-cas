@@ -7,13 +7,13 @@
 // =============================================================================
 //! Executor reuse and builder override contracts.
 
-use qubit_atomic::atomic::primitive::AtomicUsize;
 use std::sync::mpsc::channel;
 use std::thread::scope;
 use std::thread::spawn;
 use std::time::Duration;
 
 use qubit_atomic::AtomicRef;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_cas::CasBuilder;
 use qubit_cas::CasDecision;
 use qubit_cas::CasExecutionOutcome;

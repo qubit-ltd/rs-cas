@@ -14,8 +14,8 @@ use std::hint::black_box;
 use std::sync::Arc;
 use std::time::Instant;
 
-use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_atomic::AtomicRef;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_cas::CasAlert;
 use qubit_cas::CasDecision;
 use qubit_cas::CasEvent;
@@ -155,9 +155,7 @@ fn light_alert_hooks() -> CasHooks {
     let alerts = Arc::new(AtomicUsize::new(0));
     let alert_count = Arc::clone(&alerts);
     light_event_hook().on_contention_alert(ContentionThresholds::new(2, 1, 0.5), move |alert: &CasAlert| {
-        alert_count
-            .relaxed()
-            .fetch_add(alert.report().conflicts() as usize);
+        alert_count.relaxed().fetch_add(alert.report().conflicts() as usize);
     })
 }
 

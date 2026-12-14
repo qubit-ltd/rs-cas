@@ -20,8 +20,9 @@ use std::task::Poll;
 use std::task::Waker;
 use std::time::Duration;
 
-use qubit_atomic::atomic::primitive::{AtomicBool, AtomicUsize};
 use qubit_atomic::AtomicRef;
+use qubit_atomic::atomic::primitive::AtomicBool;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_cas::CasDecision;
 use qubit_cas::CasError;
 use qubit_cas::CasErrorKind;

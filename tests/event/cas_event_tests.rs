@@ -9,10 +9,10 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
-use qubit_atomic::atomic::primitive::AtomicUsize;
 use std::time::Duration;
 
 use qubit_atomic::AtomicRef;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_cas::CasDecision;
 use qubit_cas::CasErrorKind;
 use qubit_cas::CasEvent;

@@ -9,13 +9,13 @@
 #[cfg(feature = "tokio")]
 use std::sync::Arc;
 #[cfg(feature = "tokio")]
-use qubit_atomic::atomic::primitive::AtomicUsize;
-#[cfg(feature = "tokio")]
 #[cfg(feature = "tokio")]
 use std::time::Duration;
 
 #[cfg(feature = "tokio")]
 use qubit_atomic::AtomicRef;
+#[cfg(feature = "tokio")]
+use qubit_atomic::atomic::primitive::AtomicUsize;
 #[cfg(feature = "tokio")]
 use qubit_cas::CasDecision;
 #[cfg(feature = "tokio")]

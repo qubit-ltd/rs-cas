@@ -11,9 +11,9 @@ use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::panic::panic_any;
 use std::sync::Arc;
-use qubit_atomic::atomic::primitive::AtomicUsize;
 
 use qubit_atomic::AtomicRef;
+use qubit_atomic::atomic::primitive::AtomicUsize;
 use qubit_cas::CasAlert;
 use qubit_cas::CasDecision;
 use qubit_cas::CasEvent;
