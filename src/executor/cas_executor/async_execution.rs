@@ -214,12 +214,12 @@ impl<T, E> CasExecutor<T, E> {
     /// the process.
     ///
     /// The callback registration and its captures have a separate lifetime:
-    /// when its final owner is dropped during normal completion or cancellation,
-    /// a captured value's destructor panic propagates outside both isolation
-    /// boundaries. Cancellation drops the in-flight operation and does not
-    /// roll back committed state or external effects; this also applies before
-    /// the first poll. A committed state update remains visible if final-owner
-    /// drop propagates a panic.
+    /// when its final owner is dropped during normal completion or
+    /// cancellation, a captured value's destructor panic propagates outside
+    /// both isolation boundaries. Cancellation drops the in-flight operation
+    /// and does not roll back committed state or external effects; this also
+    /// applies before the first poll. A committed state update remains visible
+    /// if final-owner drop propagates a panic.
     #[cfg(feature = "tokio")]
     pub async fn execute_async_with_hooks<R, O, Fut>(
         &self,

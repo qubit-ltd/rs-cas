@@ -933,10 +933,7 @@ async fn test_async_zero_operation_budget_does_not_start_operation() {
         assert!(Arc::ptr_eq(&state.load(), &original));
         if let Some(report) = report {
             assert_eq!(report.attempts_total(), 0);
-            assert_eq!(
-                report.outcome(),
-                CasExecutionOutcome::ErrorOperationBudgetExceeded
-            );
+            assert_eq!(report.outcome(), CasExecutionOutcome::ErrorOperationBudgetExceeded);
         }
     }
 }
