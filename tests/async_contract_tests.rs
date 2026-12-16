@@ -444,10 +444,7 @@ async fn test_flow_timeout_after_retry_replaces_last_failure() {
             let state = state_ref;
             let b = Arc::clone(&b_for_operation);
             let c = Arc::clone(&c_for_operation);
-            snapshots_ref
-                .lock()
-                .expect("snapshot log")
-                .push(Arc::clone(&current));
+            snapshots_ref.lock().expect("snapshot log").push(Arc::clone(&current));
             async move {
                 if attempt == 0 {
                     state.store(b);
@@ -460,9 +457,7 @@ async fn test_flow_timeout_after_retry_replaces_last_failure() {
         });
         let (result, report) = tokio::time::timeout(Duration::from_secs(5), execution)
             .await
-            .unwrap_or_else(|_| {
-                panic!("async facade {path}, Flow scope, exceeded the outer wait bound")
-            });
+            .unwrap_or_else(|_| panic!("async facade {path}, Flow scope, exceeded the outer wait bound"));
 
         let error = result.expect_err("flow deadline during the second attempt");
         assert_eq!(error.kind(), CasErrorKind::FlowTimeout);
