@@ -128,7 +128,8 @@ work. `max_total_elapsed` covers operations, backoff, and control callbacks in
 the retry flow. Both soft budgets apply before the first attempt and every later
 attempt. Either may be set to `Some(Duration::ZERO)` to stop execution before
 work starts. They only govern admission: an admitted operation may still commit
-successfully after a budget expires, and that success is retained.
+successfully after a budget expires, and that success is retained. Async retry-flow
+time and `flow_timeout` use Tokio runtime cooperative monotonic time.
 
 `flow_timeout` covers async attempts and backoff, excluding the full cost of
 start/finish hooks. `attempt_timeout` bounds an async attempt. Timeout aborts by
@@ -210,8 +211,10 @@ async fn main() {
 `CasHooks::on_event` and threshold-based alerts via `on_contention_alert`. There
 is no separate observability-mode enum.
 
-Reports retain attempts, conflicts, business retries, timeouts, elapsed time,
-and the terminal outcome. `timeouts()` counts started async attempts interrupted
+Report `elapsed()` is the difference between `std::time::Instant` samples captured
+at report start and finish. It can differ from Tokio retry-flow elapsed time when
+Tokio time is paused or advanced. Reports retain attempts, conflicts, business
+retries, timeouts, elapsed time, and the terminal outcome. `timeouts()` counts started async attempts interrupted
 by an attempt or flow deadline; flow timeouts during backoff or before the first
 attempt do not increment it. Listeners run inline and must remain inexpensive and
 non-blocking. With unwinding enabled, listener panics are isolated and retained

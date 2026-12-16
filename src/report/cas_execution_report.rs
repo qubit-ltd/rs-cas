@@ -202,10 +202,12 @@ impl CasExecutionReport {
         self.finished_at
     }
 
-    /// Returns elapsed wall-clock time for the execution.
+    /// Returns the elapsed duration for the execution.
     ///
     /// # Returns
-    /// Duration between `started_at` and `finished_at`.
+    /// Difference between the `std::time::Instant` samples at report start and
+    /// finish. This can differ from Tokio retry-flow elapsed time when Tokio
+    /// time is paused or advanced.
     #[must_use]
     #[inline]
     pub fn elapsed(&self) -> Duration {

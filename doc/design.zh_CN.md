@@ -57,7 +57,9 @@ operation 的 panic 继续向外传播，`panic = "abort"` 构建无法隔离任
 操作与总耗时软预算在首次尝试及每次后续尝试前都参与准入。任一项为
 `Some(Duration::ZERO)` 都可能在工作开始前停止执行；已经准入操作的成功结果仍会保留。
 操作耗时包含 CAS 适配工作。Flow timeout 是独立的合作式异步 deadline，覆盖尝试及退避，
-但不覆盖开始/结束 hooks 的全部成本。
+但不覆盖开始/结束 hooks 的全部成本。Retry flow 耗时和该 deadline 使用 Tokio runtime
+的合作式单调时间。报告 elapsed 是两个 `std::time::Instant` 样本之差；Tokio 时间被暂停或
+前进时，两者可能不同。
 同步入口忽略两种硬 timeout，阻塞的 operation 也不能被强制中断。
 
 异步入口只有配置 timeout 时才借用栈内 Mutex 快照槽，不持锁跨 await。

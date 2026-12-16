@@ -277,6 +277,9 @@ impl<T, E> CasExecutor<T, E> {
 
     /// Returns the soft total-time budget, including backoff.
     ///
+    /// In async execution, retry-flow elapsed time uses Tokio runtime
+    /// cooperative monotonic time.
+    ///
     /// # Returns
     /// `Some` limits retry scheduling and admission; `None` disables this
     /// budget. It does not cancel an already admitted operation.
@@ -298,6 +301,8 @@ impl<T, E> CasExecutor<T, E> {
     }
 
     /// Returns the cooperative deadline for asynchronous attempts and backoff.
+    ///
+    /// The deadline is measured using Tokio runtime cooperative monotonic time.
     ///
     /// # Returns
     /// `Some(Duration)` when a hard async flow timeout was configured; `None`
