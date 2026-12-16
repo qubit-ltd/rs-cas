@@ -71,9 +71,13 @@
 //!
 //! Async methods require the `tokio` feature and must be polled inside an
 //! entered Tokio runtime. This feature does not create or enter a runtime.
-//! Tokio's `time` feature provides timer support; when building a runtime
-//! manually, also call `.enable_time()` or `.enable_all()` to enable its time
-//! driver. Non-zero backoff and hard timeouts require that driver.
+//! Tokio's `time` feature provides timer support. A time driver is needed only
+//! when execution must register a future timer; zero or already elapsed
+//! deadlines may finish before registration. If registration is needed without
+//! a driver, unwind builds return a structured `RetryInfrastructure` error
+//! with a `Timer` diagnostic. `panic = "abort"` cannot recover from the timer
+//! constructor panic. Polling without an entered runtime still panics before
+//! the operation starts.
 //! Timeouts are cooperative: blocking code or a future that does not yield
 //! cannot be preempted reliably. Cancellation drops the in-flight future, but
 //! does not roll back committed state or external side effects already

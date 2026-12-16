@@ -50,12 +50,17 @@ impl<T, E> CasExecutor<T, E> {
     ///
     /// The returned future must be polled from within an entered Tokio runtime.
     /// Polling it without one panics before the operation starts. A time driver
-    /// is needed only when nonzero backoff or a hard timeout is configured.
+    /// is needed only when execution must register a future timer; zero or
+    /// already elapsed deadlines can finish before registration. Without a
+    /// driver, a required timer registration returns a structured
+    /// `RetryInfrastructure` error with a `Timer` diagnostic in unwind builds.
+    /// `panic = "abort"` cannot recover from the timer constructor panic.
     ///
     /// # Panics
     /// An operation panic propagates to the caller.
     /// Polling this future without an entered Tokio runtime also panics before
-    /// the operation starts.
+    /// the operation starts. A timer constructor panic can also abort a
+    /// `panic = "abort"` build when timer registration is required.
     #[cfg(feature = "tokio")]
     #[inline]
     pub async fn execute_async<R, O, Fut>(&self, state: &AtomicRef<T>, operation: O) -> CasOutcome<T, R, E>
@@ -104,12 +109,17 @@ impl<T, E> CasExecutor<T, E> {
     ///
     /// The returned future must be polled from within an entered Tokio runtime.
     /// Polling it without one panics before the operation starts. A time driver
-    /// is needed only when nonzero backoff or a hard timeout is configured.
+    /// is needed only when execution must register a future timer; zero or
+    /// already elapsed deadlines can finish before registration. Without a
+    /// driver, a required timer registration returns a structured
+    /// `RetryInfrastructure` error with a `Timer` diagnostic in unwind builds.
+    /// `panic = "abort"` cannot recover from the timer constructor panic.
     ///
     /// # Panics
     /// An operation panic propagates to the caller.
     /// Polling this future without an entered Tokio runtime also panics before
-    /// the operation starts.
+    /// the operation starts. A timer constructor panic can also abort a
+    /// `panic = "abort"` build when timer registration is required.
     #[cfg(feature = "tokio")]
     pub async fn execute_async_result<R, O, Fut>(
         &self,
@@ -180,7 +190,11 @@ impl<T, E> CasExecutor<T, E> {
     ///
     /// The returned future must be polled from within an entered Tokio runtime.
     /// Polling it without one panics before the operation starts. A time driver
-    /// is needed only when nonzero backoff or a hard timeout is configured.
+    /// is needed only when execution must register a future timer; zero or
+    /// already elapsed deadlines can finish before registration. Without a
+    /// driver, a required timer registration returns a structured
+    /// `RetryInfrastructure` error with a `Timer` diagnostic in unwind builds.
+    /// `panic = "abort"` cannot recover from the timer constructor panic.
     ///
     /// # Panics
     /// An operation panic propagates to the caller.

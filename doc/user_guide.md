@@ -1,6 +1,6 @@
 # Qubit CAS User Guide
 
-This guide covers `qubit-cas` 0.12 for Rust applications that update shared
+This guide covers `qubit-cas` 0.13 for Rust applications that update shared
 immutable snapshots. The Chinese version is [`user_guide.zh_CN.md`](user_guide.zh_CN.md).
 
 ## Inventory reservation and setup
@@ -14,9 +14,9 @@ roll back its effects.
 
 ```toml
 [dependencies]
-qubit-cas = { path = "../rs-cas", features = ["tokio"] }
-qubit-atomic = { version = "0.19", path = "../rs-atomic" }
-tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "time"] }
+qubit-cas = { version = "0.13", path = "../rs-cas", features = ["tokio"] }
+qubit-atomic = "0.19"
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time"] }
 ```
 
 Use the same Cargo package instances of `qubit-cas` and `qubit-atomic` as the
@@ -141,8 +141,11 @@ the retry decision. Synchronous entry points ignore both hard timeouts. Deadline
 are cooperative: blocking calls or futures that never yield cannot be preempted
 reliably.
 
-Listener invocation and cleanup of a listener panic payload are isolated and
-recorded in the report. The callback registration has a separate lifetime:
+With unwinding enabled, each listener invocation panic produces exactly one
+report diagnostic. The original panic payload is described and then dropped
+inside a second unwind boundary; if that cleanup panics, its second payload is
+forgotten and does not produce another diagnostic. `panic = "abort"` builds
+cannot isolate listener panics. The callback registration has a separate lifetime:
 when normal completion or cancellation drops its last reference, destructors
 for captured values run outside that isolation. A panic from such a destructor
 can therefore propagate even when no listener call panicked. On normal
@@ -163,10 +166,12 @@ result, not to every failure result returned by the operation.
 Synchronous delays block the calling thread. Async methods require the `tokio`
 feature to compile, and their futures must be polled inside an entered Tokio
 runtime; polling without one panics before the operation starts. The feature
-does not create a runtime. `#[tokio::main]` enters one automatically. When
-building a runtime manually, enable the time driver with `.enable_time()` or
-`.enable_all()` if using nonzero backoff or a hard timeout; those settings do
-not otherwise require it. A result-only async operation has the same decision
+does not create a runtime. `#[tokio::main]` enters one automatically. A time
+driver is needed only when execution must register a future timer. Zero or
+already elapsed deadlines may finish before registration. When timer registration
+is required without a driver, unwind builds return a structured
+`RetryInfrastructure` error with a `Timer` diagnostic; `panic = "abort"` cannot
+recover from the timer constructor panic. A result-only async operation has the same decision
 semantics as its synchronous counterpart:
 
 ```rust
