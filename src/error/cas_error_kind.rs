@@ -33,7 +33,12 @@ pub enum CasErrorKind {
     ConflictExhausted,
     /// Retry limits were exhausted by retryable business failures.
     RetryExhausted,
-    /// A single attempt timed out.
+    /// The attempt-scope deadline expired, possibly before an attempt was admitted.
+    ///
+    /// A zero attempt timeout can produce this kind without starting the
+    /// operation: [`crate::CasError::attempts`] is zero and there is no failure
+    /// snapshot. The zero-attempt timeout contract is also checked by
+    /// `test_zero_attempt_timeout_does_not_start_operation`.
     AttemptTimeout,
     /// The hard whole-flow timeout fired.
     FlowTimeout,

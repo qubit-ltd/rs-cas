@@ -69,20 +69,21 @@ Option<Arc<T>>，不再接收槽本身。丢弃 future 会丢弃进行中的 ope
 进行中的 operation future 会被丢弃，尚未提交的决策不会发布。该优先级适用于已准入 attempt 选出的
 operation 结果，不改变 attempt 失败后 retry controller 的优先级。
 
-尝试计时器在准入前注册。零单次期限可在工作开始前停止，产生 `AttemptTimeout`、零次尝试、
-无快照，也不会产生 `AttemptFailed` 或 `RetryScheduled`，即使配置了 `retry_on_timeout()` 也是如此。
-只有已开始尝试的超时才进入重试决策。已开始尝试的超时保留该次开始时的快照；退避超时保留已有失败。
-终止时不会重新读取状态，避免把新快照和旧错误拼在一起。
+尝试计时器在准入前注册，因此尝试范围期限可能在工作开始前停止执行。零期限会产生
+`AttemptTimeout`、零次尝试、无快照，也不会产生 `AttemptFailed` 或 `RetryScheduled`，即使配置了
+`retry_on_timeout()` 也是如此。只有已开始尝试的超时才进入重试决策。已开始尝试的超时保留该次开始时的快照；
+退避超时保留已有失败。终止时不会重新读取状态，避免把新快照和旧错误拼在一起。
 
 ## 错误边界
 
 CasErrorKind 提供简洁分类，CasTermination 描述停止原因，last_failure 保留最后一次业务/CAS 失败。
-终止原因决定公开错误类别，同时最后一次业务失败仍可通过 `error()` 和失败快照读取。例如，
-业务 Retry 之后操作预算耗尽，类别是 `OperationBudgetExceeded`，但仍保留该业务错误；流程期限
-耗尽则是 `FlowTimeout`，同样保留该错误。显式 Abort 即使发生在软续行预算已经耗尽的已准入尝试中，
-仍以 `Aborted` 终止并归类为 `Abort`。Retry 适配器将 Abort 分类为立即终止，因此控制器不会再进入
-下一次续行预算检查。相较之下，Retry 决策可能在下一次准入检查时被软预算阻止，最终归类为预算超限，
-同时保留该 Retry 失败。CasDiagnostic 保留 CAS 自有类别和完整基础设施文本。CAS 完成事件和告警 hook 的故障从最终报告的 `listener_failures()` 读取；
+终止原因决定公开错误类别；只有该业务失败仍是本次执行最后一次失败时，才能通过 `error()` 和失败快照读取原业务错误。
+例如，业务 Retry 之后操作预算耗尽，且没有后续失败取代它，类别是 `OperationBudgetExceeded`，仍保留该错误。
+如果 Retry 已被记录，而流程期限在退避期间或下一次尝试准入前到期，结果是 `FlowTimeout`，保留该 Retry 失败及其快照。
+`qubit-retry` 在 `record_failure` 中记录失败；rs-cas 通过 `CasError::map_attempt_failure` 映射每次尝试的失败。
+因此，下一次尝试准入后被流程期限中断时，该次超时成为最后失败：终态仍为 `FlowTimeout`，最后失败和快照来自这次超时，且 `error()` 为 `None`。
+显式 Abort 即使发生在软续行预算已经耗尽的已准入尝试中，仍以 `Aborted` 终止并归类为 `Abort`。
+Retry 适配器将 Abort 分类为立即终止，因此控制器不会再进入下一次续行预算检查。CasDiagnostic 保留 CAS 自有类别和完整基础设施文本。CAS 完成事件和告警 hook 的故障从最终报告的 `listener_failures()` 读取；
 retry 完成回调故障从 `CasError::completion_diagnostics()` 读取。当前 CAS 公共入口没有注册该回调。
 诊断文本不作为稳定的解析协议。公共 API 不要求 retry 类型，也没有 From<RetryError> 兼容桥梁。
 

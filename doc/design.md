@@ -94,29 +94,34 @@ its uncommitted decision is not published. This precedence applies to the
 operation result selected for an admitted attempt; it does not change retry
 controller precedence after a failed attempt.
 
-Attempt timer registration precedes admission. A zero attempt timeout can stop
-the flow before work starts, producing `AttemptTimeout`, zero attempts, no
-snapshot, and no `AttemptFailed` or `RetryScheduled`, even when
-`retry_on_timeout()` is configured. Only a timeout of a started attempt enters
-the retry decision. Started attempt timeouts retain that attempt's original
-snapshot; backoff timeouts retain the last failure. Finalization never loads a
-new value to attach to an older failure.
+Attempt timer registration precedes admission. An attempt-scope deadline can
+therefore stop the flow before work starts. The zero-timeout case produces
+`AttemptTimeout`, zero attempts, no snapshot, and no `AttemptFailed` or
+`RetryScheduled`, even when `retry_on_timeout()` is configured. Only a timeout
+of a started attempt enters the retry decision. Started attempt timeouts retain
+that attempt's original snapshot; backoff timeouts retain the last failure.
+Finalization never loads a new value to attach to an older failure.
 
 ## Error boundary
 
 CasErrorKind is a compact classification, CasTermination states why execution
 ended, and last_failure retains the last business/CAS attempt. These are
-independent: termination selects the public error category while the last
-business failure remains available through `error()` and the failure snapshot.
-For example, a retryable business error followed by operation-budget exhaustion
-is `OperationBudgetExceeded` while retaining that business error; a flow
-deadline is `FlowTimeout` with the same retention. Explicit Abort selects the
+independent: termination selects the public error category, while `error()` and
+the failure snapshot expose the business error only if that failure is still
+the execution's last failure. For example, a retryable business error followed
+by operation-budget exhaustion remains `OperationBudgetExceeded` and retains
+that error when no later failure supersedes it. Likewise, if a Retry is recorded
+and the flow deadline expires during backoff or before the next attempt is
+admitted, the result is `FlowTimeout` and retains that Retry failure and its
+snapshot. `qubit-retry` records a failure in `record_failure`; rs-cas maps each
+attempt failure in `CasError::map_attempt_failure`, so a later admitted attempt
+that the flow deadline interrupts records that attempt's timeout as the last
+failure. That result is still `FlowTimeout`, its last failure and snapshot come
+from the timed-out attempt, and `error()` is `None`. Explicit Abort selects the
 `Aborted` termination and `Abort` category even if a soft continuation budget
 has expired during the admitted attempt. The retry adapter classifies Abort as
 an immediate terminal decision, so the controller does not reach another
-continuation-budget check. In contrast, a Retry decision can be stopped by that
-next admission check and finish as a budget-limit category while retaining the
-Retry failure. CasDiagnostic retains a CAS-owned category and full
+continuation-budget check. CasDiagnostic retains a CAS-owned category and full
 infrastructure text.
 CAS completion event and warning hook failures are read from the final report's
 `listener_failures()`; retry completion callback failures are read from
