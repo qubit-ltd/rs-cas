@@ -126,6 +126,7 @@ p50/p95/p99 延迟。它固定运行五轮：每轮从独立 state 开始，并�
 AtomicRef、Function/Consumer 和默认 CasBoxError 继续保留为公共协作边界。
 
 CI 由 `.github/workflows/ci.yml` 配置，在推送到 `main`、pull request 和手动触发时运行，
-并委托给可复用的 `qubit-ltd/rs-infra-ci` workflow。`.infra/ci/ci.toml` 中的任务列表包括
-`style`、`clippy`、`coverage-cfg-clippy`、`verify`、`strict-doc`、`readme`、`release-build`、
-`feature-matrix`、`package`、`coverage` 和 `audit`。这两个文件是仓库中 CI 入口及任务名称的配置依据。
+并委托给可复用的 `qubit-ltd/rs-infra-ci` workflow。当前默认任务表见
+[CI 配置](../.infra/ci/ci.toml)，其中不包含打包。任务表声明了 `coverage-cfg-clippy`，
+而独立的 `[local].coverage_cfg_clippy` 开关为 `false`。另一个相关的本机开关
+`[local].verify_package` 也为 `false`。
