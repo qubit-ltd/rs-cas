@@ -24,6 +24,7 @@ use std::time::Duration;
 use qubit_atomic::AtomicRef;
 use qubit_atomic::atomic::primitive::AtomicBool;
 use qubit_atomic::atomic::primitive::AtomicUsize;
+use qubit_cas::CasAttemptFailureKind;
 use qubit_cas::CasDecision;
 use qubit_cas::CasError;
 use qubit_cas::CasErrorKind;
@@ -411,6 +412,78 @@ async fn test_flow_timeout_during_attempt_and_backoff_preserves_precedence() {
                     assert_eq!(report.timeouts(), u32::from(!in_backoff));
                 }
             }
+        }
+    }
+}
+
+#[async_test(start_paused = true)]
+async fn test_flow_timeout_after_retry_replaces_last_failure() {
+    for path in 0..3 {
+        let state = AtomicRef::from_value(1usize);
+        let a = state.load();
+        let b = Arc::new(2usize);
+        let c = Arc::new(3usize);
+        assert!(!Arc::ptr_eq(&a, &b));
+        assert!(!Arc::ptr_eq(&b, &c));
+        assert!(!Arc::ptr_eq(&a, &c));
+        let state_ref = &state;
+        let b_for_operation = Arc::clone(&b);
+        let c_for_operation = Arc::clone(&c);
+        let calls = AtomicUsize::new(0);
+        let calls_ref = &calls;
+        let snapshots = std::sync::Mutex::new(Vec::new());
+        let snapshots_ref = &snapshots;
+        let executor = CasExecutor::builder()
+            .max_attempts(2)
+            .no_delay()
+            .flow_timeout(Some(Duration::from_millis(10)))
+            .build()
+            .expect("valid flow timeout policy");
+        let execution = run_path(path, &executor, &state, move |current| {
+            let attempt = calls_ref.seq_cst().fetch_add(1);
+            let state = state_ref;
+            let b = Arc::clone(&b_for_operation);
+            let c = Arc::clone(&c_for_operation);
+            snapshots_ref
+                .lock()
+                .expect("snapshot log")
+                .push(Arc::clone(&current));
+            async move {
+                if attempt == 0 {
+                    state.store(b);
+                    CasDecision::retry("business retry")
+                } else {
+                    state.store(c);
+                    pending::<CasDecision<usize, usize, &'static str>>().await
+                }
+            }
+        });
+        let (result, report) = tokio::time::timeout(Duration::from_secs(5), execution)
+            .await
+            .unwrap_or_else(|_| {
+                panic!("async facade {path}, Flow scope, exceeded the outer wait bound")
+            });
+
+        let error = result.expect_err("flow deadline during the second attempt");
+        assert_eq!(error.kind(), CasErrorKind::FlowTimeout);
+        assert_eq!(error.termination(), CasTermination::TimedOut(CasTimeoutScope::Flow));
+        assert_eq!(error.attempts(), 2);
+        assert_eq!(
+            error.last_failure().expect("last attempt failure").kind(),
+            CasAttemptFailureKind::Timeout
+        );
+        assert!(error.error().is_none());
+        assert!(Arc::ptr_eq(error.current().expect("retained snapshot"), &b));
+        assert!(Arc::ptr_eq(&state.load(), &c));
+        let snapshots = snapshots.lock().expect("snapshot log");
+        assert_eq!(calls.load_seq_cst(), 2, "facade {path} must run both attempts");
+        assert_eq!(snapshots.len(), 2);
+        assert!(Arc::ptr_eq(&snapshots[0], &a));
+        assert!(Arc::ptr_eq(&snapshots[1], &b));
+        if let Some(report) = report {
+            assert_eq!(report.attempts_total(), 2);
+            assert_eq!(report.retry_errors(), 1);
+            assert_eq!(report.timeouts(), 1);
         }
     }
 }
