@@ -205,8 +205,8 @@ impl<T, E> CasExecutor<T, E> {
     /// remains visible.
     ///
     /// Listener invocation panics are isolated and recorded in the execution
-    /// report; they do not alter the CAS terminal result. Cleanup of the
-    /// Listener panic-payload cleanup is isolated. If cleanup itself panics, the
+    /// report; they do not alter the CAS terminal result. Listener
+    /// panic-payload cleanup is isolated. If cleanup itself panics, the
     /// second payload is forgotten and no additional report diagnostic is
     /// generated. The callback registration and its captures have a separate
     /// lifetime: when its last reference is dropped during normal completion or
