@@ -11,6 +11,7 @@ use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::panic::panic_any;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use qubit_atomic::AtomicRef;
 use qubit_atomic::atomic::primitive::AtomicUsize;
@@ -398,8 +399,12 @@ fn test_listener_owned_and_non_string_panics_remain_diagnostic_only() {
 #[test]
 fn test_execution_finished_payload_drop_panic_is_isolated() {
     let state = AtomicRef::from_value(3usize);
-    let hooks = CasHooks::new().on_event(|event: &CasEvent| {
-        if matches!(event, CasEvent::ExecutionFinished { .. }) {
+    let callback_report = Arc::new(Mutex::new(None));
+    let observed_report = Arc::clone(&callback_report);
+    let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
+        if let CasEvent::ExecutionFinished { report } = event {
+            *observed_report.lock().expect("execution-finished report") =
+                Some((report.started_at(), report.finished_at(), report.elapsed()));
             panic_any(PanicOnDropPayload);
         }
     });
@@ -419,15 +424,32 @@ fn test_execution_finished_payload_drop_panic_is_isolated() {
         outcome.report().listener_failures()[0].kind(),
         CasListenerKind::ExecutionFinished
     );
+    assert_eq!(
+        *callback_report.lock().expect("execution-finished report"),
+        Some((
+            outcome.report().started_at(),
+            outcome.report().finished_at(),
+            outcome.report().elapsed(),
+        )),
+        "execution-finished callback must observe the final report timestamps"
+    );
 }
 
 #[test]
 fn test_contention_alert_payload_drop_panic_is_isolated() {
     let state = AtomicRef::from_value(0usize);
     let counter = AtomicUsize::new(0);
-    let hooks = CasHooks::new().on_contention_alert(ContentionThresholds::new(2, 1, 0.5), |_: &CasAlert| {
-        panic_any(PanicOnDropPayload)
-    });
+    let callback_report = Arc::new(Mutex::new(None));
+    let observed_report = Arc::clone(&callback_report);
+    let hooks = CasHooks::new().on_contention_alert(
+        ContentionThresholds::new(2, 1, 0.5),
+        move |alert: &CasAlert| {
+            let report = alert.report();
+            *observed_report.lock().expect("contention-alert report") =
+                Some((report.started_at(), report.finished_at(), report.elapsed()));
+            panic_any(PanicOnDropPayload)
+        },
+    );
     let executor = CasExecutor::<usize, ()>::builder()
         .max_attempts(2)
         .build()
@@ -456,5 +478,14 @@ fn test_contention_alert_payload_drop_panic_is_isolated() {
     assert_eq!(
         outcome.report().listener_failures()[0].kind(),
         CasListenerKind::ContentionAlert
+    );
+    assert_eq!(
+        *callback_report.lock().expect("contention-alert report"),
+        Some((
+            outcome.report().started_at(),
+            outcome.report().finished_at(),
+            outcome.report().elapsed(),
+        )),
+        "contention-alert callback must observe the final report timestamps"
     );
 }
