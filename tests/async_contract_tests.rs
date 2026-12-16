@@ -887,15 +887,57 @@ async fn test_timeout_reports_attempt_snapshot_after_external_write() {
             .abort_on_timeout()
             .build()
             .expect("executor");
-        let (result, _) = run_path(path, &executor, &state, |_| async {
+        let execution = run_path(path, &executor, &state, |_| async {
             state.store(Arc::new(9));
             pending().await
-        })
-        .await;
+        });
+        let (result, _) = tokio::time::timeout(Duration::from_secs(5), execution)
+            .await
+            .unwrap_or_else(|_| {
+                panic!("async facade {path}, Attempt scope, pending operation exceeded the outer wait bound")
+            });
         let error = result.expect_err("deadline");
         assert_eq!(error.kind(), CasErrorKind::AttemptTimeout);
         assert_eq!(**error.current().expect("attempt snapshot"), 7);
         assert_eq!(*state.load(), 9);
+    }
+}
+
+#[async_test]
+async fn test_async_zero_operation_budget_does_not_start_operation() {
+    for path in 0..3 {
+        let state = AtomicRef::from_value(0usize);
+        let original = state.load();
+        let calls = AtomicUsize::new(0);
+        let calls_ref = &calls;
+        let executor = CasExecutor::<usize, &'static str>::builder()
+            .max_operation_elapsed(Some(Duration::ZERO))
+            .build()
+            .expect("zero operation budget prohibits admission");
+        let execution = run_path(path, &executor, &state, move |_| {
+            calls_ref.seq_cst().fetch_add(1);
+            async { CasDecision::finish(1) }
+        });
+        assert_eq!(calls.load_seq_cst(), 0, "facade {path} created the operation future");
+        let (result, report) = execution.await;
+        let error = result.expect_err("zero operation budget stops before the first attempt");
+        assert_eq!(calls.load_seq_cst(), 0, "facade {path} invoked the operation");
+        assert_eq!(error.kind(), CasErrorKind::OperationBudgetExceeded);
+        assert_eq!(
+            error.termination(),
+            CasTermination::LimitExceeded(CasLimitKind::OperationElapsed)
+        );
+        assert_eq!(error.attempts(), 0);
+        assert!(error.current().is_none());
+        assert!(error.error().is_none());
+        assert!(Arc::ptr_eq(&state.load(), &original));
+        if let Some(report) = report {
+            assert_eq!(report.attempts_total(), 0);
+            assert_eq!(
+                report.outcome(),
+                CasExecutionOutcome::ErrorOperationBudgetExceeded
+            );
+        }
     }
 }
 

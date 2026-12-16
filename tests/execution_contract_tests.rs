@@ -17,6 +17,7 @@ use qubit_cas::CasDecision;
 use qubit_cas::CasError;
 use qubit_cas::CasErrorKind;
 use qubit_cas::CasEvent;
+use qubit_cas::CasExecutionOutcome;
 use qubit_cas::CasExecutionReport;
 use qubit_cas::CasExecutor;
 use qubit_cas::CasHooks;
@@ -251,6 +252,38 @@ fn test_sync_zero_total_budget_does_not_start_operation() {
         assert_eq!(*state.load(), 0);
         if let Some(report) = report {
             assert_eq!(report.attempts_total(), 0);
+        }
+    }
+}
+
+#[test]
+fn test_sync_zero_operation_budget_does_not_start_operation() {
+    for path in 0..3 {
+        let state = AtomicRef::from_value(0usize);
+        let original = state.load();
+        let calls = AtomicUsize::new(0);
+        let executor = CasExecutor::<usize, &'static str>::builder()
+            .max_operation_elapsed(Some(Duration::ZERO))
+            .build()
+            .expect("zero operation budget prohibits admission");
+        let (result, report) = run_path(path, &executor, &state, |_| {
+            calls.seq_cst().fetch_add(1);
+            CasDecision::finish(1)
+        });
+        let error = result.expect_err("zero operation budget stops before the first attempt");
+        assert_eq!(calls.load_seq_cst(), 0, "facade {path} invoked the operation");
+        assert_eq!(error.kind(), CasErrorKind::OperationBudgetExceeded);
+        assert_eq!(
+            error.termination(),
+            CasTermination::LimitExceeded(CasLimitKind::OperationElapsed)
+        );
+        assert_eq!(error.attempts(), 0);
+        assert!(error.current().is_none());
+        assert!(error.error().is_none());
+        assert!(Arc::ptr_eq(&state.load(), &original));
+        if let Some(report) = report {
+            assert_eq!(report.attempts_total(), 0);
+            assert_eq!(report.outcome(), CasExecutionOutcome::ErrorOperationBudgetExceeded);
         }
     }
 }
