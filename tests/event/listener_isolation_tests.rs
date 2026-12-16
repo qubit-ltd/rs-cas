@@ -441,15 +441,12 @@ fn test_contention_alert_payload_drop_panic_is_isolated() {
     let counter = AtomicUsize::new(0);
     let callback_report = Arc::new(Mutex::new(None));
     let observed_report = Arc::clone(&callback_report);
-    let hooks = CasHooks::new().on_contention_alert(
-        ContentionThresholds::new(2, 1, 0.5),
-        move |alert: &CasAlert| {
-            let report = alert.report();
-            *observed_report.lock().expect("contention-alert report") =
-                Some((report.started_at(), report.finished_at(), report.elapsed()));
-            panic_any(PanicOnDropPayload)
-        },
-    );
+    let hooks = CasHooks::new().on_contention_alert(ContentionThresholds::new(2, 1, 0.5), move |alert: &CasAlert| {
+        let report = alert.report();
+        *observed_report.lock().expect("contention-alert report") =
+            Some((report.started_at(), report.finished_at(), report.elapsed()));
+        panic_any(PanicOnDropPayload)
+    });
     let executor = CasExecutor::<usize, ()>::builder()
         .max_attempts(2)
         .build()
