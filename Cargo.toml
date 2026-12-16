@@ -1,6 +1,6 @@
 [package]
 name = "qubit-cas"
-version = "0.12.9"
+version = "0.13.0"
 edition = "2024"
 # Keep public contracts in one harness to share fixtures and inline coverage maps.
 autotests = false
@@ -47,15 +47,15 @@ tokio = ["dep:tokio", "qubit-retry/tokio"]
 [dependencies]
 tokio = { version = "^1.54", features = ["time", "rt"], optional = true }
 
-qubit-atomic = { version = "0.19", path = "../rs-atomic" }
-qubit-error = "^0.2"
-qubit-function = "^0.18"
-qubit-retry = "^0.26"
+qubit-atomic = "^0.19"
+qubit-error = "^0.3"
+qubit-function = "^0.19"
+qubit-retry = "^0.27"
 
 [dev-dependencies]
 tokio = { version = "^1.54", features = ["full", "test-util"] }
 
-qubit-clock = { version = "^0.13", features = ["test-util"] }
+qubit-clock = { version = "^0.14", features = ["test-util"] }
 
 [package.metadata.docs.rs]
 all-features = true
@@ -63,5 +63,3 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [lints.clippy]
 type_complexity = "allow"
-
-[workspace]
