@@ -172,13 +172,15 @@ async fn main() {
 `execute` 返回报告，`execute_with_hooks` 还可通过 `CasHooks::on_event` 接收事件；
 `on_contention_alert` 同时注册阈值和告警回调。没有额外的观测模式枚举。
 
-报告记录尝试、冲突、业务重试、超时、耗时和终态。`elapsed()` 是报告开始和结束时两个
-`std::time::Instant` 样本之差；Tokio 时间暂停或前进时，它可能与 retry flow 耗时不同。
-`timeouts()` 仅统计已开始的异步尝试被单次或流程硬期限中断的次数；退避期间或首次尝试
-开始前发生的流程超时不增加该计数。listener 在执行线程运行，应快速且非阻塞。
+报告的开始 `std::time::Instant` 在开始 listener 运行前采样。重试流确定终态后，才采样
+结束时间；完成事件和争用告警在此之后分发。`elapsed()` 是这两个报告时间样本之差，因此
+不包含完成事件和告警回调耗时，即使最终返回的报告会补入这些回调产生的 listener panic 诊断。
+Tokio 时间暂停或前进时，`elapsed()` 可能与 Tokio 重试流耗时不同。报告记录尝试、冲突、业务
+重试、超时、耗时和终态。`timeouts()` 仅统计已开始的异步尝试被单次或流程硬期限中断的次数；
+退避期间或首次尝试开始前发生的流程超时不增加该计数。listener 在执行线程运行，应快速且非阻塞。
 
 在 unwind 构建中，listener panic 被隔离并记入最终报告的 `listener_failures()`；业务结果不变。
-完成事件和告警 hook 的故障都从最终报告的 `listener_failures()` 读取。完成事件携带调用该 listener 之前的报告快照，不能包含它自身稍后发生的 panic。
+完成事件和告警 hook 的故障都从最终报告的 `listener_failures()` 读取。完成事件携带调用该 listener 之前的报告快照，不能包含它自身稍后发生的 panic；补入晚期诊断不会改变报告时间样本。
 retry 完成回调诊断由 `CasError::completion_diagnostics()` 读取；当前 CAS 公共入口没有注册该 retry 回调。
 用户 operation 的 panic 继续向外传播；panic=abort 构建不提供隔离保证。
 
