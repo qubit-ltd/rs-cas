@@ -206,11 +206,12 @@ impl<T, E> CasExecutor<T, E> {
     ///
     /// Listener invocation panics are isolated and recorded in the execution
     /// report; they do not alter the CAS terminal result. Cleanup of the
-    /// listener's panic payload is also isolated. The callback registration
-    /// and its captures have a separate lifetime: when its last reference is
-    /// dropped during normal completion or cancellation, a captured value's
-    /// destructor panic propagates outside both isolation boundaries. A
-    /// committed state update remains visible.
+    /// Listener panic-payload cleanup is isolated. If cleanup itself panics, the
+    /// second payload is forgotten and no additional report diagnostic is
+    /// generated. The callback registration and its captures have a separate
+    /// lifetime: when its last reference is dropped during normal completion or
+    /// cancellation, a captured value's destructor panic propagates outside
+    /// both isolation boundaries. A committed state update remains visible.
     #[cfg(feature = "tokio")]
     pub async fn execute_async_with_hooks<R, O, Fut>(
         &self,
