@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use qubit_atomic::AtomicRef;
 use qubit_atomic::atomic::primitive::AtomicUsize;
+use qubit_cas::CasAttemptFailureKind;
 use qubit_cas::CasDecision;
 use qubit_cas::CasErrorKind;
 use qubit_cas::CasEvent;
@@ -108,10 +109,16 @@ async fn test_scheduled_retry_can_still_end_before_another_attempt() {
     let state = AtomicRef::from_value(7usize);
     let scheduled = Arc::new(AtomicUsize::new(0));
     let observed = Arc::clone(&scheduled);
-    let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
-        if matches!(event, CasEvent::RetryScheduled { .. }) {
+    let failure_kinds = Arc::new(Mutex::new(Vec::new()));
+    let observed_kinds = Arc::clone(&failure_kinds);
+    let hooks = CasHooks::new().on_event(move |event: &CasEvent| match event {
+        CasEvent::RetryScheduled { .. } => {
             observed.seq_cst().fetch_add(1);
         }
+        CasEvent::AttemptFailed { kind, .. } => {
+            observed_kinds.lock().unwrap().push(*kind);
+        }
+        _ => {}
     });
     let outcome = CasExecutor::<usize, &'static str>::builder()
         .max_attempts(3)
@@ -143,4 +150,10 @@ async fn test_scheduled_retry_can_still_end_before_another_attempt() {
         1,
         "admitted backoff must emit one scheduling event"
     );
+    assert_eq!(
+        *failure_kinds.lock().unwrap(),
+        vec![CasAttemptFailureKind::Retry],
+        "backoff deadline must preserve the retry failure kind"
+    );
+    assert_eq!(outcome.report().timeouts(), 0);
 }

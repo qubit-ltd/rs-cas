@@ -20,6 +20,7 @@ use std::time::Duration;
 use qubit_atomic::AtomicRef;
 use qubit_atomic::atomic::primitive::AtomicBool;
 use qubit_atomic::atomic::primitive::AtomicUsize;
+use qubit_cas::CasAttemptFailureKind;
 use qubit_cas::CasDecision;
 use qubit_cas::CasError;
 use qubit_cas::CasErrorKind;
@@ -36,7 +37,15 @@ use tokio::test as async_test;
 use tokio::time::advance;
 
 type ExecutionResult = Result<CasSuccess<usize, usize>, CasError<usize, &'static str>>;
-type EventLog = Arc<Mutex<Vec<&'static str>>>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LoggedEvent {
+    Started,
+    Failed(CasAttemptFailureKind),
+    Scheduled,
+    Finished,
+}
+
+type EventLog = Arc<Mutex<Vec<LoggedEvent>>>;
 
 /// Runs one facade with a log owned exclusively by that execution.
 async fn run_path<O, F>(
@@ -58,13 +67,13 @@ where
         }
         2 => {
             let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
-                let name = match event {
-                    CasEvent::ExecutionStarted { .. } => "started",
-                    CasEvent::AttemptFailed { .. } => "failed",
-                    CasEvent::RetryScheduled { .. } => "scheduled",
-                    CasEvent::ExecutionFinished { .. } => "finished",
+                let logged_event = match event {
+                    CasEvent::ExecutionStarted { .. } => LoggedEvent::Started,
+                    CasEvent::AttemptFailed { kind, .. } => LoggedEvent::Failed(*kind),
+                    CasEvent::RetryScheduled { .. } => LoggedEvent::Scheduled,
+                    CasEvent::ExecutionFinished { .. } => LoggedEvent::Finished,
                 };
-                log.lock().expect("event log").push(name);
+                log.lock().expect("event log").push(logged_event);
             });
             let (result, report) = executor
                 .execute_async_with_hooks(state, operation, hooks)
@@ -164,10 +173,18 @@ async fn test_interleaved_async_updates_recompute_after_conflict() {
             }
         }
         if path == 2 {
-            assert_eq!(*log_a.lock().expect("A events"), vec!["started", "finished"]);
+            assert_eq!(
+                *log_a.lock().expect("A events"),
+                vec![LoggedEvent::Started, LoggedEvent::Finished]
+            );
             assert_eq!(
                 *log_b.lock().expect("B events"),
-                vec!["started", "failed", "scheduled", "finished"]
+                vec![
+                    LoggedEvent::Started,
+                    LoggedEvent::Failed(CasAttemptFailureKind::Conflict),
+                    LoggedEvent::Scheduled,
+                    LoggedEvent::Finished,
+                ]
             );
         } else {
             assert!(log_a.lock().expect("A events").is_empty());
@@ -266,11 +283,18 @@ async fn test_async_timeout_and_cancellation_remain_execution_local() {
                 assert!(report.listener_failures().is_empty());
             }
             if path == 2 {
-                assert_eq!(*fast_log.lock().expect("fast events"), vec!["started", "finished"]);
+                assert_eq!(
+                    *fast_log.lock().expect("fast events"),
+                    vec![LoggedEvent::Started, LoggedEvent::Finished]
+                );
                 let expected = if cancel {
-                    vec!["started"]
+                    vec![LoggedEvent::Started]
                 } else {
-                    vec!["started", "failed", "finished"]
+                    vec![
+                        LoggedEvent::Started,
+                        LoggedEvent::Failed(CasAttemptFailureKind::Timeout),
+                        LoggedEvent::Finished,
+                    ]
                 };
                 assert_eq!(*slow_log.lock().expect("slow events"), expected);
             } else {
