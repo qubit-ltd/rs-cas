@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use qubit_atomic::AtomicRef;
 use qubit_atomic::atomic::primitive::AtomicUsize;
+#[cfg(feature = "tokio")]
 use qubit_cas::CasAttemptFailureKind;
 use qubit_cas::CasDecision;
 use qubit_cas::CasErrorKind;
