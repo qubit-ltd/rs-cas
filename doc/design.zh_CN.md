@@ -1,6 +1,6 @@
 # Qubit CAS 设计
 
-本文描述 qubit-cas 0.12。[English](design.md)。
+本文描述 qubit-cas 0.13。[English](design.md)。
 
 ## 职责划分
 

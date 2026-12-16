@@ -22,8 +22,8 @@ side effects idempotent; CAS may invoke it more than once.
 
 ```toml
 [dependencies]
-qubit-cas = { version = "0.12", path = "../rs-cas" }
-qubit-atomic = { version = "0.19", path = "../rs-atomic" }
+qubit-cas = { version = "0.13", path = "../rs-cas" }
+qubit-atomic = "0.19"
 ```
 
 Use `qubit-cas` and `qubit-atomic` from the same Cargo package instances as
@@ -33,7 +33,12 @@ same `qubit-atomic` package instance.
 Enable asynchronous execution with `features = ["tokio"]`; async futures must be
 polled inside an entered Tokio runtime. Use `#[tokio::main]`, or enable the time
 driver with `.enable_time()` / `.enable_all()` in a manually built runtime when
-using nonzero backoff or hard timeouts. Configure attempts, budgets, backoff, and
+execution must register a future timer. Zero or already elapsed deadlines can
+finish before timer registration. If registration is needed without a driver,
+unwind builds return a structured `RetryInfrastructure` error with a `Timer`
+diagnostic; `panic = "abort"` cannot recover from the timer constructor panic.
+Polling without an entered runtime still panics before the operation starts.
+Configure attempts, budgets, backoff, and
 timeouts directly on `CasExecutor::builder()`; no retry implementation types are needed.
 Hard timeouts are cooperative and do not guarantee a strict state publication
 cutoff; same-poll readiness precedence is described in the [user guide](doc/user_guide.md).

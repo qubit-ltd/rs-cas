@@ -1,6 +1,6 @@
 # Qubit CAS 用户指南
 
-本指南适用于 `qubit-cas` 0.12，面向需要并发更新不可变状态的 Rust 应用开发者。英文版本见
+本指南适用于 `qubit-cas` 0.13，面向需要并发更新不可变状态的 Rust 应用开发者。英文版本见
 [`user_guide.md`](user_guide.md)。
 
 ## 库存预留场景与安装
@@ -11,9 +11,9 @@ OutOfStock。只有成功提交的 output 交给调用者。发送通知或扣�
 
 ```toml
 [dependencies]
-qubit-cas = { path = "../rs-cas", features = ["tokio"] }
-qubit-atomic = { version = "0.19", path = "../rs-atomic" }
-tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "time"] }
+qubit-cas = { version = "0.13", path = "../rs-cas", features = ["tokio"] }
+qubit-atomic = "0.19"
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time"] }
 ```
 
 调用方应与本 crate 使用相同 Cargo 包实例的 `qubit-cas` 和 `qubit-atomic`。传给
@@ -114,7 +114,9 @@ fn main() {
 `AttemptFailed` 或 `RetryScheduled`。只有已开始尝试的超时才进入重试决策。同步入口忽略这两种硬 timeout。
 它们依赖 future 让出执行权，不能抢占阻塞调用或持续占用 CPU 的代码。
 
-listener 调用及其 panic payload 清理会被隔离并记录到报告。回调注册有独立的所有权生命周期：
+在 unwind 构建中，每次 listener 调用 panic 恰好生成一条报告诊断。原始 panic payload 会先转为
+诊断，再在第二个 unwind 边界中销毁；若清理再次 panic，第二个 payload 会被遗忘，不会生成另一条诊断。
+`panic = "abort"` 构建无法隔离 listener panic。回调注册有独立的所有权生命周期：
 正常完成或取消时释放最后一个引用，捕获值的析构会在该隔离边界之外运行。因此，即使 listener
 调用本身没有 panic，捕获值析构 panic 仍可能传播。正常完成时已经提交的状态仍可见；取消也不会
 回滚已提交状态。丢弃尚未 poll 的 future 也可能释放最后一个捕获值引用，此时 operation factory
@@ -129,8 +131,9 @@ listener 调用及其 panic payload 清理会被隔离并记录到报告。回�
 
 同步延迟会阻塞调用线程。异步方法需要 `tokio` feature 才能编译，且其 future 必须在已进入的
 Tokio runtime 中 poll；缺少 runtime 时会在 operation 启动前 panic。该 feature 不会创建 runtime；
-`#[tokio::main]` 会自动进入 runtime。手动构建 runtime 时，若使用非零退避或硬超时，需通过
-`.enable_time()` 或 `.enable_all()` 启用 time driver；其他配置不要求 time driver。
+`#[tokio::main]` 会自动进入 runtime。仅当执行实际需要注册未来计时器时才需要 time driver；零或已到期
+的期限可能在注册前结束。需要注册但缺少 driver 时，unwind 构建返回带 `Timer` 诊断的结构化
+`RetryInfrastructure` 错误；`panic = "abort"` 无法从计时器构造器 panic 中恢复。
 result-only 异步 operation 与同步版本具有相同的决策语义：
 
 ```rust

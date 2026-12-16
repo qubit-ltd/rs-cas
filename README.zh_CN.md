@@ -21,16 +21,19 @@
 
 ```toml
 [dependencies]
-qubit-cas = { version = "0.12", path = "../rs-cas" }
-qubit-atomic = { version = "0.19", path = "../rs-atomic" }
+qubit-cas = { version = "0.13", path = "../rs-cas" }
+qubit-atomic = "0.19"
 ```
 
 应用应与本 crate 使用相同 Cargo 包实例的 `qubit-cas` 和 `qubit-atomic`。
 `AtomicRef` 必须来自同一 `qubit-atomic` 包实例。
 
 使用 `features = ["tokio"]` 启用异步执行；async future 必须在已进入的 Tokio runtime 中
-poll。可用 `#[tokio::main]`，手动构建 runtime 时若使用非零退避或硬超时，则通过
-`.enable_time()` 或 `.enable_all()` 启用 time driver。次数、预算、退避和超时均通过
+poll。可用 `#[tokio::main]`；仅当执行实际需要注册未来计时器时，才需要 time driver，手动构建
+runtime 时可通过 `.enable_time()` 或 `.enable_all()` 启用。零或已到期的期限可能在注册计时器前
+结束。需要注册但缺少 driver 时，unwind 构建返回带 `Timer` 诊断的结构化
+`RetryInfrastructure` 错误；`panic = "abort"` 无法从计时器构造器 panic 中恢复。缺少已进入的
+runtime 仍会在 operation 启动前 panic。次数、预算、退避和超时均通过
 `CasExecutor::builder()` 配置，不需要导入底层 retry 类型。
 硬超时是合作式的，不保证严格的状态发布截止时刻；同次 poll 的就绪优先级见[用户指南](doc/user_guide.zh_CN.md)。
 
