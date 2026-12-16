@@ -829,44 +829,53 @@ fn test_async_operation_panics_propagate() {
             assert!(Arc::ptr_eq(&state.load(), &original));
         }
     }
-    let state = AtomicRef::from_value(7usize);
-    let original = state.load();
-    let executor = CasExecutor::<usize, &'static str>::builder().build().expect("executor");
-    let calls = AtomicUsize::new(0);
-    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let observed = Arc::clone(&events);
-    let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
-        observed.lock().expect("event log").push(match event {
-            CasEvent::ExecutionStarted { .. } => "started",
-            CasEvent::ExecutionFinished { .. } => "finished",
-            CasEvent::AttemptFailed { .. } => "failed",
-            CasEvent::RetryScheduled { .. } => "scheduled",
+    for factory_panics in [true, false] {
+        let state = AtomicRef::from_value(7usize);
+        let original = state.load();
+        let executor = CasExecutor::<usize, &'static str>::builder().build().expect("executor");
+        let calls = AtomicUsize::new(0);
+        let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = Arc::clone(&events);
+        let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
+            observed.lock().expect("event log").push(match event {
+                CasEvent::ExecutionStarted { .. } => "started",
+                CasEvent::ExecutionFinished { .. } => "finished",
+                CasEvent::AttemptFailed { .. } => "failed",
+                CasEvent::RetryScheduled { .. } => "scheduled",
+            });
         });
-    });
-    let panic = catch_unwind(AssertUnwindSafe(|| {
-        runtime.block_on(executor.execute_async_with_hooks(
-            &state,
-            |_| {
-                calls.seq_cst().fetch_add(1);
-                async {
-                    if std::hint::black_box(false) {
-                        CasDecision::finish(17)
-                    } else {
-                        panic_any(String::from("hooked-operation-panic"))
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            runtime.block_on(executor.execute_async_with_hooks(
+                &state,
+                |_| {
+                    calls.seq_cst().fetch_add(1);
+                    if factory_panics {
+                        panic_any(String::from("hooked-factory-panic-payload"));
                     }
-                }
-            },
-            hooks,
-        ))
-    }));
-    let payload = panic.expect_err("hooked operation panic must propagate");
-    assert_eq!(
-        payload.downcast_ref::<String>().map(String::as_str),
-        Some("hooked-operation-panic")
-    );
-    assert_eq!(calls.load_seq_cst(), 1);
-    assert!(Arc::ptr_eq(&state.load(), &original));
-    assert_eq!(*events.lock().expect("event log"), vec!["started"]);
+                    async {
+                        if std::hint::black_box(false) {
+                            CasDecision::finish(17)
+                        } else {
+                            panic_any(String::from("hooked-operation-panic"))
+                        }
+                    }
+                },
+                hooks,
+            ))
+        }));
+        let payload = panic.expect_err("hooked operation panic must propagate");
+        assert_eq!(
+            payload.downcast_ref::<String>().map(String::as_str),
+            Some(if factory_panics {
+                "hooked-factory-panic-payload"
+            } else {
+                "hooked-operation-panic"
+            })
+        );
+        assert_eq!(calls.load_seq_cst(), 1);
+        assert!(Arc::ptr_eq(&state.load(), &original));
+        assert_eq!(*events.lock().expect("event log"), vec!["started"]);
+    }
 }
 
 #[async_test(start_paused = true)]
