@@ -165,12 +165,54 @@ fn test_all_listener_panics_preserve_order_and_finished_snapshot() {
 fn test_operation_panic_propagates_and_listener_can_reenter() {
     let state = Arc::new(AtomicRef::from_value(0usize));
     let executor = CasExecutor::<usize, ()>::builder().build().expect("valid policy");
-    let panic = catch_unwind(AssertUnwindSafe(|| {
-        executor.execute_result(&state, |_: &usize| -> CasDecision<usize, (), ()> {
-            panic!("operation panic")
-        })
-    }));
-    assert!(panic.is_err(), "business operation panic must propagate");
+    let original = state.load();
+    for path in 0..3 {
+        let calls = AtomicUsize::new(0);
+        let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = Arc::clone(&events);
+        let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
+            observed.lock().expect("event log").push(event_kind(event));
+        });
+        let panic = catch_unwind(AssertUnwindSafe(|| match path {
+            0 => {
+                let _ = executor.execute_result(&state, |_: &usize| -> CasDecision<usize, (), ()> {
+                    calls.fetch_add(1);
+                    panic_any(String::from("sync-operation-panic"));
+                });
+            }
+            1 => {
+                let _ = executor.execute(&state, |_: &usize| -> CasDecision<usize, (), ()> {
+                    calls.fetch_add(1);
+                    panic_any(String::from("sync-operation-panic"));
+                });
+            }
+            _ => {
+                let _ = executor.execute_with_hooks(
+                    &state,
+                    |_: &usize| -> CasDecision<usize, (), ()> {
+                        calls.fetch_add(1);
+                        panic_any(String::from("sync-operation-panic"));
+                    },
+                    hooks,
+                );
+            }
+        }));
+        let payload = panic.expect_err("business operation panic must propagate");
+        assert_eq!(
+            payload.downcast_ref::<String>().map(String::as_str),
+            Some("sync-operation-panic")
+        );
+        assert_eq!(calls.load_seq_cst(), 1);
+        assert!(Arc::ptr_eq(&state.load(), &original));
+        assert_eq!(
+            *events.lock().expect("event log"),
+            if path == 2 {
+                vec![CasListenerKind::ExecutionStarted]
+            } else {
+                Vec::new()
+            }
+        );
+    }
     assert_eq!(*state.load(), 0);
     let nested_executor = executor.clone();
     let nested_state = Arc::clone(&state);
@@ -178,6 +220,8 @@ fn test_operation_panic_propagates_and_listener_can_reenter() {
     let nested_succeeded = Arc::new(AtomicUsize::new(0));
     let started_observed = Arc::clone(&started_count);
     let nested_observed = Arc::clone(&nested_succeeded);
+    let initial = state.load();
+    let outer_calls = AtomicUsize::new(0);
     let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
         if matches!(event, CasEvent::ExecutionStarted { .. }) {
             started_observed.fetch_add(1);
@@ -187,11 +231,24 @@ fn test_operation_panic_propagates_and_listener_can_reenter() {
             nested_observed.store(1);
         }
     });
-    let outcome = executor.execute_with_hooks(&state, |_: &usize| CasDecision::finish(()), hooks);
+    let outcome = executor.execute_with_hooks(
+        &state,
+        |_: &usize| {
+            outer_calls.fetch_add(1);
+            CasDecision::finish(())
+        },
+        hooks,
+    );
     assert_eq!(started_count.load_seq_cst(), 1);
     assert_eq!(nested_succeeded.load_seq_cst(), 1);
     assert!(outcome.result().is_ok(), "outer execution must succeed");
     assert!(outcome.report().listener_failures().is_empty());
+    assert_eq!(outer_calls.load_seq_cst(), 1);
+    assert!(Arc::ptr_eq(
+        outcome.result().as_ref().expect("outer success").current(),
+        &initial
+    ));
+    assert!(Arc::ptr_eq(&state.load(), &initial));
 }
 
 #[cfg(panic = "unwind")]

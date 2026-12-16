@@ -230,7 +230,13 @@ async fn test_async_timeout_and_cancellation_remain_execution_local() {
                 drop(slow);
             } else {
                 advance(Duration::from_millis(11)).await;
-                let (result, report) = slow.await;
+                let (result, report) = tokio::time::timeout(Duration::from_secs(5), &mut slow)
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!(
+                            "async facade {path}, Attempt scope, slow timeout execution exceeded the outer wait bound"
+                        )
+                    });
                 let error = result.expect_err("only the slow execution times out");
                 assert_eq!(error.kind(), CasErrorKind::AttemptTimeout);
                 assert_eq!(error.termination(), CasTermination::TimedOut(CasTimeoutScope::Attempt));

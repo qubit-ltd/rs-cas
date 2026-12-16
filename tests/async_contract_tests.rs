@@ -13,6 +13,7 @@ use std::future::pending;
 use std::future::poll_fn;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
+use std::panic::panic_any;
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::Context;
@@ -194,7 +195,10 @@ async fn test_attempt_timeout_action_and_retained_snapshot() {
             }
             .build()
             .expect("valid timeouts");
-            let (result, report) = run_path(path, &executor, &state, |_| async { pending().await }).await;
+            let execution = run_path(path, &executor, &state, |_| async { pending().await });
+            let (result, report) = tokio::time::timeout(Duration::from_secs(5), execution)
+                .await
+                .unwrap_or_else(|_| panic!("async facade {path}, Attempt scope, retry={retry}, pending operation exceeded the outer wait bound"));
             let error = result.expect_err("pending operation times out");
             assert_eq!(error.kind(), CasErrorKind::AttemptTimeout);
             assert_eq!(error.attempts(), if retry { 2 } else { 1 });
@@ -382,14 +386,16 @@ async fn test_flow_timeout_during_attempt_and_backoff_preserves_precedence() {
                     builder = builder.attempt_timeout(Some(Duration::from_secs(1)));
                 }
                 let executor = builder.build().expect("valid timeouts");
-                let (result, report) = run_path(path, &executor, &state, |_| async move {
+                let execution = run_path(path, &executor, &state, |_| async move {
                     if in_backoff {
                         CasDecision::retry("before backoff")
                     } else {
                         pending().await
                     }
-                })
-                .await;
+                });
+                let (result, report) = tokio::time::timeout(Duration::from_secs(5), execution)
+                    .await
+                    .unwrap_or_else(|_| panic!("async facade {path}, Flow scope, in_backoff={in_backoff}, with_attempt_timeout={with_attempt_timeout} exceeded the outer wait bound"));
                 let error = result.expect_err("flow deadline");
                 assert_eq!(error.kind(), CasErrorKind::FlowTimeout);
                 assert_eq!(error.termination(), CasTermination::TimedOut(CasTimeoutScope::Flow));
@@ -458,21 +464,194 @@ async fn test_ready_update_wins_when_timeout_is_also_ready() {
 async fn test_zero_flow_timeout_does_not_start_operation() {
     for path in 0..3 {
         let state = AtomicRef::from_value(7usize);
-        let executor = CasExecutor::builder()
+        let original = state.load();
+        let calls = AtomicUsize::new(0);
+        let calls_ref = &calls;
+        let executor = CasExecutor::<usize, &'static str>::builder()
             .flow_timeout(Some(Duration::ZERO))
             .build()
             .expect("zero deadline");
-        let (result, report) = run_path(path, &executor, &state, |_| async {
-            panic!("operation must not start")
-        })
-        .await;
+        let (result, report, events) = match path {
+            0 => (
+                executor
+                    .execute_async_result(&state, |_| {
+                        calls_ref.seq_cst().fetch_add(1);
+                        async {
+                            if std::hint::black_box(false) {
+                                CasDecision::finish(17)
+                            } else {
+                                panic!("operation future must not be polled")
+                            }
+                        }
+                    })
+                    .await,
+                None,
+                None,
+            ),
+            1 => {
+                let outcome = executor
+                    .execute_async(&state, |_| {
+                        calls_ref.seq_cst().fetch_add(1);
+                        async {
+                            if std::hint::black_box(false) {
+                                CasDecision::finish(17)
+                            } else {
+                                panic!("operation future must not be polled")
+                            }
+                        }
+                    })
+                    .await;
+                let (result, report) = outcome.into_parts();
+                (result, Some(report), None)
+            }
+            _ => {
+                let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+                let observed = Arc::clone(&events);
+                let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
+                    observed.lock().expect("event log").push(match event {
+                        CasEvent::ExecutionStarted { .. } => "started",
+                        CasEvent::ExecutionFinished { .. } => "finished",
+                        CasEvent::AttemptFailed { .. } => "failed",
+                        CasEvent::RetryScheduled { .. } => "scheduled",
+                    });
+                });
+                let outcome = executor
+                    .execute_async_with_hooks(
+                        &state,
+                        |_| {
+                            calls_ref.seq_cst().fetch_add(1);
+                            async {
+                                if std::hint::black_box(false) {
+                                    CasDecision::finish(17)
+                                } else {
+                                    panic!("operation future must not be polled")
+                                }
+                            }
+                        },
+                        hooks,
+                    )
+                    .await;
+                let (result, report) = outcome.into_parts();
+                (result, Some(report), Some(events))
+            }
+        };
         let error = result.expect_err("zero flow budget");
         assert_eq!(error.kind(), CasErrorKind::FlowTimeout);
+        assert_eq!(error.termination(), CasTermination::TimedOut(CasTimeoutScope::Flow));
         assert_eq!(error.attempts(), 0);
         assert!(error.current().is_none());
+        assert_eq!(
+            calls.load_seq_cst(),
+            0,
+            "facade {path} must not call the operation factory"
+        );
+        assert!(Arc::ptr_eq(&state.load(), &original));
         if let Some(report) = report {
             assert_eq!(report.attempts_total(), 0);
             assert_eq!(report.timeouts(), 0);
+            assert_eq!(report.outcome(), CasExecutionOutcome::ErrorFlowTimeout);
+        }
+        if let Some(events) = events {
+            assert_eq!(*events.lock().expect("event log"), vec!["started", "finished"]);
+        }
+    }
+}
+
+#[async_test(start_paused = true)]
+async fn test_zero_attempt_timeout_does_not_start_operation() {
+    for path in 0..3 {
+        let state = AtomicRef::from_value(7usize);
+        let original = state.load();
+        let calls = AtomicUsize::new(0);
+        let calls_ref = &calls;
+        let executor = CasExecutor::<usize, &'static str>::builder()
+            .max_attempts(2)
+            .attempt_timeout(Some(Duration::ZERO))
+            .retry_on_timeout()
+            .build()
+            .expect("zero attempt deadline");
+        let (result, report, events) = match path {
+            0 => (
+                executor
+                    .execute_async_result(&state, |_| {
+                        calls_ref.seq_cst().fetch_add(1);
+                        async {
+                            if std::hint::black_box(false) {
+                                CasDecision::finish(17)
+                            } else {
+                                panic!("operation future must not be polled")
+                            }
+                        }
+                    })
+                    .await,
+                None,
+                None,
+            ),
+            1 => {
+                let outcome = executor
+                    .execute_async(&state, |_| {
+                        calls_ref.seq_cst().fetch_add(1);
+                        async {
+                            if std::hint::black_box(false) {
+                                CasDecision::finish(17)
+                            } else {
+                                panic!("operation future must not be polled")
+                            }
+                        }
+                    })
+                    .await;
+                let (result, report) = outcome.into_parts();
+                (result, Some(report), None)
+            }
+            _ => {
+                let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+                let observed = Arc::clone(&events);
+                let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
+                    observed.lock().expect("event log").push(match event {
+                        CasEvent::ExecutionStarted { .. } => "started",
+                        CasEvent::ExecutionFinished { .. } => "finished",
+                        CasEvent::AttemptFailed { .. } => "failed",
+                        CasEvent::RetryScheduled { .. } => "scheduled",
+                    });
+                });
+                let outcome = executor
+                    .execute_async_with_hooks(
+                        &state,
+                        |_| {
+                            calls_ref.seq_cst().fetch_add(1);
+                            async {
+                                if std::hint::black_box(false) {
+                                    CasDecision::finish(17)
+                                } else {
+                                    panic!("operation future must not be polled")
+                                }
+                            }
+                        },
+                        hooks,
+                    )
+                    .await;
+                let (result, report) = outcome.into_parts();
+                (result, Some(report), Some(events))
+            }
+        };
+        let error = result.expect_err("zero attempt budget");
+        assert_eq!(error.kind(), CasErrorKind::AttemptTimeout);
+        assert_eq!(error.termination(), CasTermination::TimedOut(CasTimeoutScope::Attempt));
+        assert_eq!(error.attempts(), 0);
+        assert!(error.current().is_none());
+        assert_eq!(
+            calls.load_seq_cst(),
+            0,
+            "facade {path} must not call the operation factory"
+        );
+        assert!(Arc::ptr_eq(&state.load(), &original));
+        if let Some(report) = report {
+            assert_eq!(report.attempts_total(), 0);
+            assert_eq!(report.timeouts(), 0);
+            assert_eq!(report.outcome(), CasExecutionOutcome::ErrorAttemptTimeout);
+        }
+        if let Some(events) = events {
+            assert_eq!(*events.lock().expect("event log"), vec!["started", "finished"]);
         }
     }
 }
@@ -616,16 +795,78 @@ async fn test_async_snapshot_is_loaded_when_future_is_polled() {
 fn test_async_operation_panics_propagate() {
     let runtime = RuntimeBuilder::new_current_thread().build().expect("runtime");
     for path in 0..3 {
-        let state = AtomicRef::from_value(7usize);
-        let executor = CasExecutor::builder().build().expect("executor");
-        let panic = catch_unwind(AssertUnwindSafe(|| {
-            runtime.block_on(run_path(path, &executor, &state, |_| async {
-                panic!("operation panic")
-            }))
-        }));
-        assert!(panic.is_err());
-        assert_eq!(*state.load(), 7);
+        for factory_panics in [true, false] {
+            let state = AtomicRef::from_value(7usize);
+            let original = state.load();
+            let executor = CasExecutor::builder().build().expect("executor");
+            let calls = AtomicUsize::new(0);
+            let calls_ref = &calls;
+            let panic = catch_unwind(AssertUnwindSafe(|| {
+                runtime.block_on(run_path(path, &executor, &state, |_| {
+                    calls_ref.seq_cst().fetch_add(1);
+                    if factory_panics {
+                        panic_any(String::from("factory-panic-payload"));
+                    }
+                    async {
+                        if std::hint::black_box(false) {
+                            CasDecision::finish(17)
+                        } else {
+                            panic_any(73_u32)
+                        }
+                    }
+                }))
+            }));
+            let payload = panic.expect_err("operation panic must propagate");
+            if factory_panics {
+                assert_eq!(
+                    payload.downcast_ref::<String>().map(String::as_str),
+                    Some("factory-panic-payload")
+                );
+            } else {
+                assert_eq!(payload.downcast_ref::<u32>(), Some(&73));
+            }
+            assert_eq!(calls.load_seq_cst(), 1);
+            assert!(Arc::ptr_eq(&state.load(), &original));
+        }
     }
+    let state = AtomicRef::from_value(7usize);
+    let original = state.load();
+    let executor = CasExecutor::<usize, &'static str>::builder().build().expect("executor");
+    let calls = AtomicUsize::new(0);
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let observed = Arc::clone(&events);
+    let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
+        observed.lock().expect("event log").push(match event {
+            CasEvent::ExecutionStarted { .. } => "started",
+            CasEvent::ExecutionFinished { .. } => "finished",
+            CasEvent::AttemptFailed { .. } => "failed",
+            CasEvent::RetryScheduled { .. } => "scheduled",
+        });
+    });
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        runtime.block_on(executor.execute_async_with_hooks(
+            &state,
+            |_| {
+                calls.seq_cst().fetch_add(1);
+                async {
+                    if std::hint::black_box(false) {
+                        CasDecision::finish(17)
+                    } else {
+                        panic_any(String::from("hooked-operation-panic"))
+                    }
+                }
+            },
+            hooks,
+        ))
+    }));
+    let payload = panic.expect_err("hooked operation panic must propagate");
+    assert_eq!(
+        payload.downcast_ref::<String>().map(String::as_str),
+        Some("hooked-operation-panic")
+    );
+    assert_eq!(calls.load_seq_cst(), 1);
+    assert!(Arc::ptr_eq(&state.load(), &original));
+    assert_eq!(*events.lock().expect("event log"), vec!["started"]);
 }
 
 #[async_test(start_paused = true)]
