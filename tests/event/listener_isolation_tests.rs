@@ -38,20 +38,29 @@ fn event_kind(event: &CasEvent) -> CasListenerKind {
 
 /// A listener panic payload whose cleanup raises a second panic payload.
 #[derive(Debug)]
-struct PanicOnDropPayload;
+struct PanicOnDropPayload {
+    drops: Arc<AtomicUsize>,
+    second_drops: Arc<AtomicUsize>,
+}
 
 impl Drop for PanicOnDropPayload {
     fn drop(&mut self) {
-        panic_any(SecondPanicOnDropPayload);
+        self.drops.fetch_add(1);
+        panic_any(SecondPanicOnDropPayload {
+            drops: Arc::clone(&self.second_drops),
+        });
     }
 }
 
 /// A second panic payload whose cleanup also panics.
 #[derive(Debug)]
-struct SecondPanicOnDropPayload;
+struct SecondPanicOnDropPayload {
+    drops: Arc<AtomicUsize>,
+}
 
 impl Drop for SecondPanicOnDropPayload {
     fn drop(&mut self) {
+        self.drops.fetch_add(1);
         panic!("second listener panic payload dropped");
     }
 }
@@ -399,13 +408,20 @@ fn test_listener_owned_and_non_string_panics_remain_diagnostic_only() {
 #[test]
 fn test_execution_finished_payload_drop_panic_is_isolated() {
     let state = AtomicRef::from_value(3usize);
+    let first_payload_drops = Arc::new(AtomicUsize::new(0));
+    let second_payload_drops = Arc::new(AtomicUsize::new(0));
+    let first_drops = Arc::clone(&first_payload_drops);
+    let second_drops = Arc::clone(&second_payload_drops);
     let callback_report = Arc::new(Mutex::new(None));
     let observed_report = Arc::clone(&callback_report);
     let hooks = CasHooks::new().on_event(move |event: &CasEvent| {
         if let CasEvent::ExecutionFinished { report } = event {
             *observed_report.lock().expect("execution-finished report") =
                 Some((report.started_at(), report.finished_at(), report.elapsed()));
-            panic_any(PanicOnDropPayload);
+            panic_any(PanicOnDropPayload {
+                drops: Arc::clone(&first_drops),
+                second_drops: Arc::clone(&second_drops),
+            });
         }
     });
     let executor = CasExecutor::<usize, ()>::builder().build().expect("executor");
@@ -433,19 +449,28 @@ fn test_execution_finished_payload_drop_panic_is_isolated() {
         )),
         "execution-finished callback must observe the final report timestamps"
     );
+    assert_eq!(first_payload_drops.load_seq_cst(), 1);
+    assert_eq!(second_payload_drops.load_seq_cst(), 0);
 }
 
 #[test]
 fn test_contention_alert_payload_drop_panic_is_isolated() {
     let state = AtomicRef::from_value(0usize);
     let counter = AtomicUsize::new(0);
+    let first_payload_drops = Arc::new(AtomicUsize::new(0));
+    let second_payload_drops = Arc::new(AtomicUsize::new(0));
+    let first_drops = Arc::clone(&first_payload_drops);
+    let second_drops = Arc::clone(&second_payload_drops);
     let callback_report = Arc::new(Mutex::new(None));
     let observed_report = Arc::clone(&callback_report);
     let hooks = CasHooks::new().on_contention_alert(ContentionThresholds::new(2, 1, 0.5), move |alert: &CasAlert| {
         let report = alert.report();
         *observed_report.lock().expect("contention-alert report") =
             Some((report.started_at(), report.finished_at(), report.elapsed()));
-        panic_any(PanicOnDropPayload)
+        panic_any(PanicOnDropPayload {
+            drops: Arc::clone(&first_drops),
+            second_drops: Arc::clone(&second_drops),
+        })
     });
     let executor = CasExecutor::<usize, ()>::builder()
         .max_attempts(2)
@@ -485,4 +510,6 @@ fn test_contention_alert_payload_drop_panic_is_isolated() {
         )),
         "contention-alert callback must observe the final report timestamps"
     );
+    assert_eq!(first_payload_drops.load_seq_cst(), 1);
+    assert_eq!(second_payload_drops.load_seq_cst(), 0);
 }
