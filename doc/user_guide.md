@@ -211,11 +211,16 @@ async fn main() {
 `CasHooks::on_event` and threshold-based alerts via `on_contention_alert`. There
 is no separate observability-mode enum.
 
-Report `elapsed()` is the difference between `std::time::Instant` samples captured
-at report start and finish. It can differ from Tokio retry-flow elapsed time when
-Tokio time is paused or advanced. Reports retain attempts, conflicts, business
-retries, timeouts, elapsed time, and the terminal outcome. `timeouts()` counts started async attempts interrupted
-by an attempt or flow deadline; flow timeouts during backoff or before the first
+The report samples its start `std::time::Instant` before start listeners run.
+After the retry flow determines its terminal outcome, it samples the finish
+instant before dispatching the completion event and contention alert. Report
+`elapsed()` is the difference between those two samples: it excludes time spent
+in the completion and alert callbacks, even though the report returned in the
+final outcome can include listener panic diagnostics from those callbacks. It can
+differ from Tokio retry-flow elapsed time when Tokio time is paused or advanced.
+Reports retain attempts, conflicts, business retries, timeouts, elapsed time, and
+the terminal outcome. `timeouts()` counts started async attempts interrupted by
+an attempt or flow deadline; flow timeouts during backoff or before the first
 attempt do not increment it. Listeners run inline and must remain inexpensive and
 non-blocking. With unwinding enabled, listener panics are isolated and retained
 in the final report's `listener_failures()` without changing the business result.
@@ -224,8 +229,7 @@ cannot include its own later panic. Completion event and warning hook failures
 are read from the final report's `listener_failures()`. Retry completion callback
 diagnostics are available from `CasError::completion_diagnostics()`; current CAS
 public entry points do not register that retry callback. Operation panics
-propagate. Panic isolation
-does not apply to panic=abort builds.
+propagate. Panic isolation does not apply to panic=abort builds.
 
 ### Alerts and event ordering
 

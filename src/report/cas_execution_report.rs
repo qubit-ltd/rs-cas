@@ -16,9 +16,13 @@ use crate::observability::ContentionThresholds;
 
 /// Immutable report describing one completed CAS execution.
 ///
-/// Reports delivered to completion and alert callbacks are snapshots captured
-/// before those callbacks run. Only the report returned in the final outcome
-/// includes diagnostics from completion and alert listener panics.
+/// The report start instant is sampled before start listeners run. After the
+/// retry flow determines its terminal outcome, the finish instant is sampled
+/// before completion events and contention alerts are dispatched. Those
+/// callbacks therefore do not contribute to `elapsed()`. Reports delivered to
+/// completion and alert callbacks are snapshots captured before those callbacks
+/// run. The report returned in the final outcome keeps the same timing samples
+/// but can include diagnostics from completion and alert listener panics.
 ///
 /// # Examples
 ///
@@ -49,9 +53,11 @@ pub struct CasExecutionReport {
     /// Number of started async attempts interrupted by an attempt or flow
     /// deadline.
     timeouts: u32,
-    /// Instant captured before start listeners run, even if no attempt starts.
+    /// `std::time::Instant` captured before start listeners run, even if no
+    /// attempt starts.
     started_at: Instant,
-    /// Instant captured when the flow completed.
+    /// `std::time::Instant` captured after the retry flow determines its
+    /// terminal outcome, before completion events and contention alerts run.
     finished_at: Instant,
     /// Configured maximum attempts.
     max_attempts: u32,
@@ -80,9 +86,11 @@ impl CasExecutionReport {
     /// - `timeouts`: Number of started async attempts interrupted by an attempt
     ///   or flow deadline. Flow timeouts during backoff or before the first
     ///   attempt do not increment this count.
-    /// - `started_at`: Instant captured before start listeners run, even if no
-    ///   attempt starts.
-    /// - `finished_at`: Instant captured when the flow completed.
+    /// - `started_at`: `std::time::Instant` captured before start listeners
+    ///   run, even if no attempt starts.
+    /// - `finished_at`: `std::time::Instant` captured after the retry flow
+    ///   determines its terminal outcome, before completion events and
+    ///   contention alerts run.
     /// - `max_attempts`: Configured maximum number of attempts.
     /// - `max_operation_elapsed`: Configured maximum cumulative attempt time,
     ///   if any.
@@ -192,7 +200,8 @@ impl CasExecutionReport {
         self.started_at
     }
 
-    /// Returns the instant captured when execution completed.
+    /// Returns the instant captured after the retry flow determined its
+    /// terminal outcome and before completion events and contention alerts ran.
     ///
     /// # Returns
     /// [`Instant`] when the CAS flow terminated.
@@ -205,9 +214,13 @@ impl CasExecutionReport {
     /// Returns the elapsed duration for the execution.
     ///
     /// # Returns
-    /// Difference between the `std::time::Instant` samples at report start and
-    /// finish. This can differ from Tokio retry-flow elapsed time when Tokio
-    /// time is paused or advanced.
+    /// Difference between the `std::time::Instant` samples taken before start
+    /// listeners and after the retry flow determined its terminal outcome.
+    /// Completion events and contention alerts run after the finish sample, so
+    /// their time is excluded even though their listener panic diagnostics can
+    /// be added to the report returned in the final outcome. This elapsed time
+    /// can differ from Tokio retry-flow elapsed time when Tokio time is paused
+    /// or advanced.
     #[must_use]
     #[inline]
     pub fn elapsed(&self) -> Duration {
@@ -258,8 +271,10 @@ impl CasExecutionReport {
     /// An empty slice means no listener panic was retained.
     ///
     /// # Returns
-    /// Borrowed ordered diagnostics; empty if none. The final outcome includes
-    /// completion and alert panics, while callback snapshots exclude them.
+    /// Borrowed ordered diagnostics; empty if none. The final outcome can
+    /// include completion and alert panics recorded after the finish instant,
+    /// while callback snapshots exclude them. These late diagnostics do not
+    /// change the report's timing samples.
     #[must_use]
     #[inline]
     pub fn listener_failures(&self) -> &[CasListenerFailure] {
