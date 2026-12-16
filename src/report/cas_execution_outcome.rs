@@ -35,7 +35,12 @@ pub enum CasExecutionOutcome {
     ErrorConflictExhausted,
     /// Retry limits were exhausted by retryable business failures.
     ErrorRetryExhausted,
-    /// The flow stopped because an async attempt timed out.
+    /// The attempt-scope deadline expired, possibly before an attempt was admitted.
+    ///
+    /// A zero attempt timeout can produce this outcome without starting the
+    /// operation. In `test_zero_attempt_timeout_does_not_start_operation`, the
+    /// terminal outcome is `ErrorAttemptTimeout`, [`crate::report::CasExecutionReport::attempts_total`]
+    /// and [`crate::report::CasExecutionReport::timeouts`] are zero, and there is no snapshot.
     ErrorAttemptTimeout,
     /// The hard whole-flow timeout fired.
     ErrorFlowTimeout,
