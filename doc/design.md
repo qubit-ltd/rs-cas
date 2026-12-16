@@ -182,7 +182,8 @@ AtomicRef, Function/Consumer, and default CasBoxError remain intentional public 
 
 CI is configured by `.github/workflows/ci.yml`, which runs on pushes to `main`,
 pull requests, and manual dispatch, and delegates to the reusable
-`qubit-ltd/rs-infra-ci` workflow. The repository task list in `.infra/ci/ci.toml`
-includes `style`, `clippy`, `coverage-cfg-clippy`, `verify`, `strict-doc`,
-`readme`, `release-build`, `feature-matrix`, `package`, `coverage`, and `audit`.
-These files document the configured CI entry point and task names.
+`qubit-ltd/rs-infra-ci` workflow. The current default task table is listed in
+the [CI configuration](../.infra/ci/ci.toml); it does not include packaging.
+The task table declares `coverage-cfg-clippy`, while the separate
+`[local].coverage_cfg_clippy` switch is `false`. The other relevant local
+switch, `[local].verify_package`, is also `false`.
