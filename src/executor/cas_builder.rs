@@ -194,8 +194,10 @@ impl<T, E> CasBuilder<T, E> {
     ///
     /// # Parameters
     /// - `max_operation_elapsed`: `Some` soft budget for cumulative operation
-    ///   and CAS adapter work; `None` disables this admission check. It applies
-    ///   before the first and every later attempt. `Some(Duration::ZERO)` may
+    ///   and CAS adapter work; `None` disables this admission check. Async
+    ///   execution measures it with Tokio runtime cooperative monotonic time.
+    ///   It applies before the first and every later attempt.
+    ///   `Some(Duration::ZERO)` may
     ///   stop execution before work starts. An admitted successful commit is
     ///   retained even when it exceeds the budget.
     ///

@@ -85,7 +85,8 @@ use crate::strategy::CasStrategy;
 pub struct CasExecutor<T, E = CasBoxError> {
     /// Pure policy used by the retry facades.
     policy: RetryPolicy,
-    /// Optional hard wall-clock timeout for asynchronous retry flows.
+    /// Optional hard timeout for asynchronous retry flows, driven by Tokio
+    /// runtime cooperative monotonic time.
     flow_timeout: Option<Duration>,
     /// Optional hard timeout applied to each async attempt.
     attempt_timeout: Option<Duration>,
