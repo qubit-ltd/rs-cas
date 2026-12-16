@@ -77,7 +77,10 @@ and every later attempt. Either `Some(Duration::ZERO)` may stop execution before
 work starts, while a success from an already admitted operation is retained.
 Attempt time includes CAS adapter work. Flow timeout is an independent
 cooperative async deadline spanning attempts and backoff, excluding
-the complete cost of start/finish hooks. Synchronous execution ignores hard
+the complete cost of start/finish hooks. Retry-flow elapsed time and its deadline
+use Tokio runtime cooperative monotonic time. Report elapsed time is the difference
+between two `std::time::Instant` samples, so it can differ when Tokio time is
+paused or advanced. Synchronous execution ignores hard
 attempt and flow timeouts. Blocking operation code cannot be forcibly interrupted.
 
 Async operations borrow a stack-owned Mutex snapshot slot only when a timeout

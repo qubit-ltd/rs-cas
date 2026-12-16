@@ -33,9 +33,12 @@ use super::CasTimeoutScope;
 pub enum CasTermination {
     /// The operation explicitly aborted.
     Aborted,
-    /// A retry limit prevented another attempt.
+    /// A retry limit prevented an attempt from being admitted, either the first
+    /// attempt or a later retry. Inspect [`crate::CasError::attempts`] to
+    /// distinguish results stopped before any attempt from those stopped after
+    /// earlier attempts.
     LimitExceeded(
-        /// Admission limit that prevented continued execution.
+        /// Admission limit that prevented the first or a later attempt.
         CasLimitKind,
     ),
     /// A hard timeout stopped execution.

@@ -147,8 +147,9 @@ impl CasContext {
     /// Returns elapsed time since the CAS flow started.
     ///
     /// # Returns
-    /// Monotonic retry-flow time observed at this event, including operation
-    /// execution, retry sleeps, and retry-control listener time.
+    /// Retry-flow time observed at this event, including operation execution,
+    /// retry sleeps, and retry-control listener time. Async execution uses
+    /// Tokio runtime cooperative monotonic time.
     #[must_use]
     #[inline]
     pub fn total_elapsed(&self) -> Duration {

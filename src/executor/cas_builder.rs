@@ -56,11 +56,14 @@ use crate::strategy::CasStrategy;
 pub struct CasBuilder<T, E = CasBoxError> {
     /// Maximum total attempts, including the initial operation.
     max_attempts: u32,
-    /// Optional cumulative operation-time continuation budget.
+    /// Optional cumulative operation-time continuation budget measured by the
+    /// retry flow's monotonic clock.
     max_operation_elapsed: Option<Duration>,
-    /// Optional end-to-end continuation budget.
+    /// Optional end-to-end continuation budget measured by the retry flow's
+    /// monotonic clock.
     max_total_elapsed: Option<Duration>,
-    /// Optional hard wall-clock timeout for asynchronous retry flows.
+    /// Optional hard timeout for asynchronous retry flows, driven by Tokio
+    /// runtime cooperative monotonic time.
     flow_timeout: Option<Duration>,
     /// Validated backoff policy or its deferred construction error.
     backoff: Result<BackoffPolicy, RetryPolicyError>,
@@ -206,6 +209,9 @@ impl<T, E> CasBuilder<T, E> {
 
     /// Sets the maximum monotonic elapsed-time budget for the whole retry flow.
     ///
+    /// The retry flow measures this budget with its monotonic clock. Async
+    /// execution uses Tokio runtime cooperative monotonic time.
+    ///
     /// # Parameters
     /// - `max_total_elapsed`: `Some` soft budget including backoff; `None`
     ///   disables this check. It applies before the first and every later
@@ -220,9 +226,10 @@ impl<T, E> CasBuilder<T, E> {
         self
     }
 
-    /// Sets the hard wall-clock timeout for asynchronous retry flows.
+    /// Sets the hard timeout for asynchronous retry flows.
     ///
-    /// This cooperative timeout drops an admitted future when it yields
+    /// This timeout uses Tokio runtime cooperative monotonic time and drops an
+    /// admitted future when it yields
     /// control. It cannot preempt blocking work or roll back external side
     /// effects. The retry policy `max_total_elapsed` setting remains a soft
     /// continuation budget that checks admission for the first and later
@@ -235,7 +242,8 @@ impl<T, E> CasBuilder<T, E> {
     /// `CasExecutor::execute_async_result`.
     ///
     /// # Parameters
-    /// - `flow_timeout`: `Some` enables the deadline; `None` disables it.
+    /// - `flow_timeout`: `Some` enables a deadline measured by Tokio runtime
+    ///   cooperative monotonic time; `None` disables it.
     ///
     /// # Returns
     /// The updated builder.
@@ -327,7 +335,8 @@ impl<T, E> CasBuilder<T, E> {
     /// Sets the async per-attempt timeout.
     ///
     /// # Parameters
-    /// - `attempt_timeout`: `Some` enables a cooperative async deadline; `None`
+    /// - `attempt_timeout`: `Some` enables a cooperative async deadline measured
+    ///   by Tokio runtime time; `None`
     ///   disables it. Timer registration precedes attempt admission, so a zero
     ///   timeout can stop execution before work starts. With
     ///   `retry_on_timeout()`, this produces `AttemptTimeout` with zero
