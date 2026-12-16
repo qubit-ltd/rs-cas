@@ -106,8 +106,18 @@ new value to attach to an older failure.
 
 CasErrorKind is a compact classification, CasTermination states why execution
 ended, and last_failure retains the last business/CAS attempt. These are
-independent: a budget or flow timeout takes precedence over the last business
-error. CasDiagnostic retains a CAS-owned category and full infrastructure text.
+independent: termination selects the public error category while the last
+business failure remains available through `error()` and the failure snapshot.
+For example, a retryable business error followed by operation-budget exhaustion
+is `OperationBudgetExceeded` while retaining that business error; a flow
+deadline is `FlowTimeout` with the same retention. Explicit Abort selects the
+`Aborted` termination and `Abort` category even if a soft continuation budget
+has expired during the admitted attempt. The retry adapter classifies Abort as
+an immediate terminal decision, so the controller does not reach another
+continuation-budget check. In contrast, a Retry decision can be stopped by that
+next admission check and finish as a budget-limit category while retaining the
+Retry failure. CasDiagnostic retains a CAS-owned category and full
+infrastructure text.
 CAS completion event and warning hook failures are read from the final report's
 `listener_failures()`; retry completion callback failures are read from
 `CasError::completion_diagnostics()`. Current CAS public entry points do not

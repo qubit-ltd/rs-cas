@@ -77,8 +77,12 @@ operation 结果，不改变 attempt 失败后 retry controller 的优先级。
 ## 错误边界
 
 CasErrorKind 提供简洁分类，CasTermination 描述停止原因，last_failure 保留最后一次业务/CAS 失败。
-三者相互独立：预算超限或流程超时优先于最后一次业务错误。CasDiagnostic 保留 CAS 自有类别和
-完整基础设施文本。CAS 完成事件和告警 hook 的故障从最终报告的 `listener_failures()` 读取；
+终止原因决定公开错误类别，同时最后一次业务失败仍可通过 `error()` 和失败快照读取。例如，
+业务 Retry 之后操作预算耗尽，类别是 `OperationBudgetExceeded`，但仍保留该业务错误；流程期限
+耗尽则是 `FlowTimeout`，同样保留该错误。显式 Abort 即使发生在软续行预算已经耗尽的已准入尝试中，
+仍以 `Aborted` 终止并归类为 `Abort`。Retry 适配器将 Abort 分类为立即终止，因此控制器不会再进入
+下一次续行预算检查。相较之下，Retry 决策可能在下一次准入检查时被软预算阻止，最终归类为预算超限，
+同时保留该 Retry 失败。CasDiagnostic 保留 CAS 自有类别和完整基础设施文本。CAS 完成事件和告警 hook 的故障从最终报告的 `listener_failures()` 读取；
 retry 完成回调故障从 `CasError::completion_diagnostics()` 读取。当前 CAS 公共入口没有注册该回调。
 诊断文本不作为稳定的解析协议。公共 API 不要求 retry 类型，也没有 From<RetryError> 兼容桥梁。
 

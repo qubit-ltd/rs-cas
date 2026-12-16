@@ -204,14 +204,22 @@ impl<T, E> CasExecutor<T, E> {
     /// cancelled, including before its first poll. Any state already committed
     /// remains visible.
     ///
-    /// Listener invocation panics are isolated and recorded in the execution
-    /// report; they do not alter the CAS terminal result. Listener
-    /// panic-payload cleanup is isolated. If cleanup itself panics, the
-    /// second payload is forgotten and no additional report diagnostic is
-    /// generated. The callback registration and its captures have a separate
-    /// lifetime: when its last reference is dropped during normal completion or
-    /// cancellation, a captured value's destructor panic propagates outside
-    /// both isolation boundaries. A committed state update remains visible.
+    /// With unwinding enabled, each listener invocation panic is isolated and
+    /// recorded as one execution-report diagnostic; it does not alter the CAS
+    /// terminal result. The original panic payload is described and its cleanup
+    /// is isolated in a second unwind boundary. If that cleanup panics, the
+    /// second payload is forgotten and no additional diagnostic is generated.
+    /// These isolation guarantees assume unwinding: in `panic = "abort"`
+    /// builds, a callback panic or panic during payload cleanup can terminate
+    /// the process.
+    ///
+    /// The callback registration and its captures have a separate lifetime:
+    /// when its final owner is dropped during normal completion or cancellation,
+    /// a captured value's destructor panic propagates outside both isolation
+    /// boundaries. Cancellation drops the in-flight operation and does not
+    /// roll back committed state or external effects; this also applies before
+    /// the first poll. A committed state update remains visible if final-owner
+    /// drop propagates a panic.
     #[cfg(feature = "tokio")]
     pub async fn execute_async_with_hooks<R, O, Fut>(
         &self,
