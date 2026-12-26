@@ -290,7 +290,7 @@ fn main() {
 请将事件投递到无阻塞 channel。对于不需要报告、hooks、异步支持和业务重试的紧凑 `u64`
 状态机，请使用独立的 [`qubit-fast-cas`](https://crates.io/crates/qubit-fast-cas)。
 
-标准状态机 `qubit-state-machine` 0.11 使用 CAS 0.12，支持通过
+标准状态机 `qubit-state-machine` 0.12 使用 CAS 0.12，支持通过
 `StateMachineBuilder::cas_executor` 注入配置。仅启用 fast 时不引入 CAS。
 `AtomicRef`、`Function`/`Consumer` 和默认错误类型 `CasBoxError` 是有意保留的公共协作边界；
 隐藏 retry 内部类型不代表隐藏全部上游类型。

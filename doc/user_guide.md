@@ -352,7 +352,7 @@ they must be exported. For a compact `u64` state machine that needs no reports,
 hooks, async support, or business retry, use
 [`qubit-fast-cas`](https://crates.io/crates/qubit-fast-cas) instead.
 
-The standard `qubit-state-machine` 0.11 path uses CAS 0.12 and accepts an executor
+The standard `qubit-state-machine` 0.12 path uses CAS 0.12 and accepts an executor
 through `StateMachineBuilder::cas_executor`. Fast-only builds do not depend on
 CAS. `AtomicRef`, `Function`/`Consumer`, and the default `CasBoxError` are intentional
 public collaboration boundaries; hiding retry types does not hide all upstream types.
