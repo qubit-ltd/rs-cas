@@ -1,6 +1,6 @@
 # Qubit CAS 用户指南
 
-本指南适用于 `qubit-cas` 0.13，面向需要并发更新不可变状态的 Rust 应用开发者。英文版本见
+本指南适用于 `qubit-cas` 0.14，面向需要并发更新不可变状态的 Rust 应用开发者。英文版本见
 [`user_guide.md`](user_guide.md)。
 
 ## 库存预留场景与安装
@@ -11,7 +11,7 @@ OutOfStock。只有成功提交的 output 交给调用者。发送通知或扣�
 
 ```toml
 [dependencies]
-qubit-cas = { version = "0.13", path = "../rs-cas", features = ["tokio"] }
+qubit-cas = { version = "^0.14", path = "../rs-cas", features = ["tokio"] }
 qubit-atomic = "0.19"
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time"] }
 ```

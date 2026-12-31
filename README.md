@@ -22,7 +22,7 @@ side effects idempotent; CAS may invoke it more than once.
 
 ```toml
 [dependencies]
-qubit-cas = { version = "0.13", path = "../rs-cas" }
+qubit-cas = { version = "^0.14", path = "../rs-cas" }
 qubit-atomic = "0.19"
 ```
 

@@ -1,6 +1,6 @@
 # Qubit CAS User Guide
 
-This guide covers `qubit-cas` 0.13 for Rust applications that update shared
+This guide covers `qubit-cas` 0.14 for Rust applications that update shared
 immutable snapshots. The Chinese version is [`user_guide.zh_CN.md`](user_guide.zh_CN.md).
 
 ## Inventory reservation and setup
@@ -14,7 +14,7 @@ roll back its effects.
 
 ```toml
 [dependencies]
-qubit-cas = { version = "0.13", path = "../rs-cas", features = ["tokio"] }
+qubit-cas = { version = "^0.14", path = "../rs-cas", features = ["tokio"] }
 qubit-atomic = "0.19"
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time"] }
 ```
